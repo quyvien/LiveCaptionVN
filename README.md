@@ -2,6 +2,8 @@
 
 Ứng dụng desktop Windows 11 / WPF / .NET 10: mô phỏng phụ đề, kiểm tra âm thanh hệ thống và phiên dịch Anh–Việt qua Azure Speech.
 
+Có tùy chọn **Đọc bản dịch**, mặc định tắt, với giọng Hoài My/Nam Minh, hàng đợi có giới hạn và WASAPI process loopback loại tiếng của app. [Hướng dẫn giọng AI và kiểm tra chống thu lại tiếng đọc](LiveCaptionVN/READBACK.md).
+
 Từ PowerShell trong thư mục workspace này, build:
 
 ```powershell

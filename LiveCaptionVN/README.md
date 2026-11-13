@@ -1,6 +1,6 @@
 # LiveCaptionVN
 
-Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Chưa có micro, phụ đề nổi, lồng tiếng, đăng nhập hay lưu bản ghi.
+Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Có tùy chọn đọc bản dịch tiếng Việt bằng Azure TTS, mặc định tắt. Chưa có micro, phụ đề nổi, đăng nhập hay lưu bản ghi.
 
 ## Chạy ứng dụng
 
@@ -18,7 +18,7 @@ Hoặc mở `bin\Release\net10.0-windows\LiveCaptionVN.exe` sau khi build. Máy 
 - **Kiểm tra âm thanh hệ thống**: thu từ đầu ra mặc định của Windows, không cần Azure; thanh mức hiển thị peak của PCM đã chuyển đổi. Chưa tạo phụ đề từ video trong chế độ này.
 - **Azure: dịch Anh → Việt**: dùng khóa và vùng từ môi trường tiến trình, gửi âm thanh tới Azure Speech sau khi bấm Bắt đầu. `TranslationRecognizer` chạy liên tục với nguồn `en-US`, đích `vi` và `PushAudioInputStream`. Thông báo gửi dữ liệu hiện trước khi bắt đầu.
 
-Lịch sử tối đa 12 câu trong RAM, mới nhất ở trên. Phiên mới xóa lịch sử cũ. Mã kết quả dùng để chống callback chốt trùng; hai câu có cùng nội dung nhưng mã khác vẫn được giữ. Kết quả tạm không thêm lịch sử. Khi Dừng, app bỏ qua callback từ phiên cũ; câu đang nói dở có thể chưa được chốt.
+Lịch sử giữ toàn bộ câu chốt của phiên trong RAM, mới nhất ở trên, độc lập với việc bỏ đoạn đọc để bắt kịp. Phiên mới xóa lịch sử cũ. Mã kết quả dùng để chống callback chốt trùng; hai câu có cùng nội dung nhưng mã khác vẫn được giữ. Kết quả tạm không thêm lịch sử. Khi Dừng, app bỏ qua callback từ phiên cũ; câu đang nói dở có thể chưa được chốt.
 
 ## Cấu hình Azure khi có tài nguyên Speech
 
@@ -45,7 +45,7 @@ Khi thiếu cấu hình, app báo tên biến thiếu trước khi mở thiết 
 
 ## Luồng âm thanh và tài nguyên
 
-`WasapiLoopbackCapture` lấy định dạng thực tế từ đầu ra `Render / Multimedia`. Mỗi phiên lấy lại đầu ra mặc định. Nếu chuyển loa/tai nghe trong khi thu, Dừng rồi Bắt đầu lại; phiên hiện tại không tự chuyển thiết bị.
+`WasapiRecorder` lấy định dạng thực tế từ đầu ra `Render / Multimedia` khi chưa bật đọc. Khi bật đọc, chuyển sang process loopback thu mọi đầu ra, loại LiveCaptionVN và tiến trình con. Mỗi phiên lấy lại đầu ra mặc định. Nếu chuyển loa/tai nghe trong khi thu, Dừng rồi Bắt đầu lại; phiên hiện tại không tự chuyển thiết bị.
 
 Âm thanh đi qua `BufferedWaveProvider` và `MediaFoundationResampler`, chuyển định dạng thiết bị (PCM hoặc IEEE float, nhiều kênh) thành PCM signed little-endian 16-bit, mono, 16 kHz. `RealtimeWaveProvider` giới hạn mỗi lần đọc đầu vào ở 20 ms; tránh bộ chuyển đổi đọc trước một giây rồi chèn quá nhiều im lặng. Đệm khởi đầu 150 ms để hấp thụ các lô WASAPI. Mỗi gói đầu ra 640 byte / 20 ms; khi thiết bị không gửi gói, bổ sung im lặng số để duy trì đồng hồ luồng. Đệm tối đa hai giây; quá tải sẽ dừng phiên và báo lỗi.
 
@@ -71,7 +71,7 @@ dotnet run --project LiveCaptionVN.Checks/LiveCaptionVN.Checks.csproj --configur
 
 Bộ kiểm tra mở một cửa sổ WPF tạm, phát sự kiện controls trong chương trình, rồi đóng cửa sổ. Không thu WASAPI, không phát âm thanh và không gọi Azure. Các biến Azure được thay đổi riêng trong tiến trình kiểm tra rồi phục hồi. Test dùng Media Foundation thật trên Windows với dữ liệu tổng hợp, kiểm tra độ dài dữ liệu, biên độ và tần số đầu ra; không chứng minh thiết bị âm thanh thật hoạt động.
 
-Đây là chương trình kiểm tra bằng assertions, chạy bằng `dotnet run` như trên (không dùng `dotnet test`). Hiện có 30 kiểm tra logic/chuyển đổi và 21 kiểm tra WPF, trong đó lỗi kết nối/đóng phiên dùng session giả lập. Mã thu ở `LoopbackAudio.cs`, Azure ở `AzureTranslation.cs`, điều phối phiên/mô phỏng ở `Sessions.cs`, xử lý phụ đề ở `CaptionState.cs` và giao diện ở `MainWindow.xaml(.cs)`.
+Đây là chương trình kiểm tra bằng assertions, chạy bằng `dotnet run` như trên (không dùng `dotnet test`). Hiện có 47 kiểm tra logic/chuyển đổi/hàng đợi đọc và 33 kiểm tra WPF, trong đó lỗi kết nối/đóng phiên dùng session giả lập. Mã thu ở `LoopbackAudio.cs`, Azure ở `AzureTranslation.cs`, điều phối phiên/mô phỏng ở `Sessions.cs`, xử lý phụ đề ở `CaptionState.cs` và giao diện ở `MainWindow.xaml(.cs)`.
 
 ## Thử với video tiếng Anh
 
@@ -84,7 +84,7 @@ Bộ kiểm tra mở một cửa sổ WPF tạm, phát sự kiện controls tron
 
 Khi báo kết quả, gửi tên chế độ, tên thiết bị hiển thị, thanh mức có phản hồi không, Bắt đầu lại có hoạt động không và nội dung lỗi nếu có. Không gửi khóa. Nếu thanh mức đứng 0 khi vẫn nghe video, kiểm tra trình phát có dùng đúng đầu ra mặc định không; Dừng rồi Bắt đầu sau khi đổi đầu ra. Nếu build báo DLL bị khóa, đóng cửa sổ LiveCaptionVN đang chạy rồi build lại.
 
-Gói được cố định: NAudio 2.2.1 (API `WasapiLoopbackCapture`), Microsoft.CognitiveServices.Speech 1.53.0. `global.json` tại thư mục cha chọn SDK 10.0.404. Các gói được restore qua NuGet.
+Gói được cố định: NAudio 3.3.0 (API `WasapiRecorderBuilder`, process loopback), Microsoft.CognitiveServices.Speech 1.53.0. `global.json` tại thư mục cha chọn SDK 10.0.404. Các gói được restore qua NuGet.
 
 ## Đo độ trễ bản dịch chốt
 
@@ -99,6 +99,10 @@ Gói được cố định: NAudio 2.2.1 (API `WasapiLoopbackCapture`), Microsof
 
 - [Azure: định dạng audio stream](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-use-audio-input-streams)
 - [Azure: dịch giọng nói liên tục](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-translate-speech)
-- [NAudio: MediaFoundationTransform 2.2.1](https://github.com/naudio/NAudio/blob/v2.2.1/NAudio.Wasapi/MediaFoundation/MediaFoundationTransform.cs)
+- [NAudio: WASAPI recorder và process loopback](https://github.com/naudio/NAudio/blob/main/Docs/WasapiRecorder.md)
 
 Xem `TEST-RESULTS.md` để phân biệt build, kiểm tra tự động và các bước kiểm thử thật còn chờ xác nhận.
+
+## Đọc bản dịch bằng giọng AI
+
+Bật **Đọc bản dịch**, chọn **Hoài My** hoặc **Nam Minh**. Xem [hướng dẫn đọc, giới hạn hàng đợi và kiểm tra chống thu lại giọng AI](READBACK.md). Mô phỏng phụ đề vẫn chạy offline khi không bật đọc; giọng AI luôn cần cấu hình Azure và mạng.
