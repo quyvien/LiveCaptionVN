@@ -1,7 +1,8 @@
 ﻿<Window x:Class="LiveCaptionVN.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="LiveCaptionVN" Width="920" Height="720" MinWidth="680" MinHeight="600"
+ Title="LiveCaptionVN" Width="920" Height="780" MinWidth="680" MinHeight="600"
+ MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}" WindowStartupLocation="CenterScreen"
  Background="#F3F6FA" FontFamily="Segoe UI" FontSize="14" Closing="Window_Closing">
  <Window.Resources>
   <Style TargetType="Button"><Setter Property="Padding" Value="20,10"/><Setter Property="MinWidth" Value="100"/></Style>
@@ -25,6 +26,14 @@
    <Button x:Name="StopButton" Content="Dừng" Click="Stop_Click" IsEnabled="False" Margin="0,0,0,10"/>
   </WrapPanel>
   <StackPanel Grid.Row="2" Margin="0,0,0,14">
+   <WrapPanel Margin="0,0,0,8">
+    <CheckBox x:Name="ReadCheck" Content="Đọc bản dịch" IsChecked="False" VerticalAlignment="Center" Margin="0,0,16,0" Checked="ReadSettings_Changed" Unchecked="ReadSettings_Changed"/>
+    <ComboBox x:Name="VoiceBox" SelectedIndex="0" Width="230" SelectionChanged="ReadSettings_Changed">
+     <ComboBoxItem Content="Hoài My" Tag="vi-VN-HoaiMyNeural"/>
+     <ComboBoxItem Content="Nam Minh" Tag="vi-VN-NamMinhNeural"/>
+    </ComboBox>
+   </WrapPanel>
+   <TextBlock x:Name="ReadingText" Text="Đọc bản dịch tắt." Foreground="#00695C" TextWrapping="Wrap" Margin="0,0,0,8"/>
    <TextBlock x:Name="PrivacyText" TextWrapping="Wrap" Foreground="#805300" Margin="0,0,0,8"/>
    <TextBlock x:Name="StatusText" Text="Sẵn sàng — chọn chế độ rồi bấm Bắt đầu." FontWeight="SemiBold" TextWrapping="Wrap"/>
    <TextBlock x:Name="DeviceText" TextWrapping="Wrap" Foreground="#455568" Margin="0,5,0,8"/>
@@ -34,15 +43,17 @@
     <ProgressBar x:Name="LevelBar" Minimum="0" Maximum="100" Height="14" Foreground="#008577"/>
    </DockPanel>
   </StackPanel>
-  <Border Grid.Row="3" Background="White" Padding="20" CornerRadius="10">
+  <Border Grid.Row="3" Background="White" Padding="20" CornerRadius="10" MaxHeight="220">
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
    <StackPanel>
     <TextBlock x:Name="ResultKind" Text="PHỤ ĐỀ HIỆN TẠI" FontSize="11" Foreground="#526477" Margin="0,0,0,8"/>
     <TextBlock x:Name="EnglishText" Text="Phụ đề tiếng Anh sẽ xuất hiện ở đây." FontSize="21" TextWrapping="Wrap"/>
     <TextBlock x:Name="VietnameseText" Text="Bản dịch tiếng Việt sẽ xuất hiện ở đây." FontSize="23" FontWeight="SemiBold" Foreground="#00695C" Margin="0,10,0,0" TextWrapping="Wrap"/>
    </StackPanel>
+   </ScrollViewer>
   </Border>
-  <TextBlock Grid.Row="4" Text="LỊCH SỬ • 12 câu chốt gần nhất • chỉ giữ trong bộ nhớ" Margin="0,18,0,8" FontSize="12" Foreground="#526477"/>
-  <ListBox Grid.Row="5" x:Name="HistoryList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+  <TextBlock Grid.Row="4" Text="LỊCH SỬ • toàn bộ câu chốt trong phiên • chỉ giữ trong bộ nhớ" Margin="0,18,0,8" FontSize="12" Foreground="#526477"/>
+  <ListBox Grid.Row="5" x:Name="HistoryList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
    <ListBox.ItemTemplate>
     <DataTemplate><StackPanel Margin="8,7">
      <TextBlock Text="{Binding Time}" FontSize="11" Foreground="#526477"/>
