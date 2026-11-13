@@ -68,12 +68,12 @@ public sealed class SpeechReadback
         this.audio = audio; this.queue = queue ?? new(); this.clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
     public void Start() { lock (lifecycle) { if (!stopped) worker ??= Task.Run(RunAsync); } }
-    public bool Enqueue(CaptionUpdate update, string voice)
+    public bool Enqueue(CaptionUpdate update, string voice, DateTimeOffset? receivedAt = null)
     {
         lock (lifecycle)
         {
             if (stopped || IsFaulted || !update.IsFinal || string.IsNullOrWhiteSpace(update.Vietnamese)) return false;
-            if (!queue.Enqueue(new(update.Id, update.Vietnamese, voice, clock()))) return false;
+            if (!queue.Enqueue(new(update.Id, update.Vietnamese, voice, receivedAt ?? clock()))) return false;
             wake.Writer.TryWrite(true);
             return true;
         }
@@ -117,10 +117,15 @@ public sealed class SpeechReadback
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (UserMessageException ex)
+        {
+            lock (lifecycle) { IsFaulted = true; queue.Clear(); }
+            Report($"Lỗi đọc giọng AI: {ex.Message} Phụ đề tiếp tục; tắt rồi bật Đọc bản dịch để thử lại.");
+        }
         catch
         {
             lock (lifecycle) { IsFaulted = true; queue.Clear(); }
-            Report("Lỗi đọc giọng AI. Kiểm tra mạng, khóa/vùng và quyền TTS. Phụ đề tiếp tục; tắt rồi bật Đọc bản dịch để thử lại.");
+            Report("Lỗi đọc giọng AI. Kiểm tra bộ đọc và thiết bị phát. Phụ đề tiếp tục; tắt rồi bật Đọc bản dịch để thử lại.");
         }
     }
 }

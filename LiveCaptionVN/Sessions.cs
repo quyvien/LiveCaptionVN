@@ -2,6 +2,8 @@
 
 public abstract class CaptionSession
 {
+    public bool ReadbackRequested { get; set; }
+    public virtual AzureSpeechSettings? SpeechSettings => null;
     public virtual bool IsConnecting => false;
     public virtual Task<string?> PrepareReadingAsync() => Task.FromResult<string?>("Phiên này không hỗ trợ loại tiếng đọc khỏi nguồn thu.");
     public event Action<CaptionUpdate>? Caption;
@@ -13,6 +15,7 @@ public abstract class CaptionSession
     protected void Describe(string value) => Info?.Invoke(value);
     protected void Fail(string value) => Failed?.Invoke(value);
     public abstract Task StartAsync();
+    public virtual void RequestStop() { }
     public abstract Task StopAsync();
 }
 
@@ -67,11 +70,14 @@ public sealed class MockSession : CaptionSession
 
 public sealed class SystemAudioSession(bool useAzure) : CaptionSession
 {
+    private AzureSpeechSettings? speechSettings;
+    public override AzureSpeechSettings? SpeechSettings => speechSettings;
     public override bool IsConnecting => useAzure && azure?.IsConnected != true;
     private LoopbackAudio? audio;
     private AzureTranslation? azure;
     private volatile bool stopping;
     private int failed;
+    private string? initialReadingFailure;
 
     public static (string Key, string Region) ReadConfiguration() => AzureTranslation.ReadConfiguration();
 
@@ -84,13 +90,15 @@ public sealed class SystemAudioSession(bool useAzure) : CaptionSession
     {
         if (useAzure)
         {
-            azure = new AzureTranslation();
+            speechSettings = AzureSpeechSettings.Load();
+            azure = new AzureTranslation(speechSettings);
             azure.Caption += Emit;
             azure.Failed += ReportFailure;
             await azure.StartAsync().ConfigureAwait(false);
         }
         if (Volatile.Read(ref failed) != 0) throw new UserMessageException("Azure không mở được phiên. Kiểm tra cấu hình và kết nối.");
-        await StartAudioAsync(false).ConfigureAwait(false);
+        if (ReadbackRequested) initialReadingFailure = await StartProtectedAudioAsync().ConfigureAwait(false);
+        else await StartAudioAsync(false).ConfigureAwait(false);
     }
 
     private async Task StartAudioAsync(bool excludeOwnProcess)
@@ -105,11 +113,22 @@ public sealed class SystemAudioSession(bool useAzure) : CaptionSession
 
     public override async Task<string?> PrepareReadingAsync()
     {
+        if (initialReadingFailure is not null)
+        {
+            string reason = initialReadingFailure;
+            initialReadingFailure = null; // A later explicit toggle can retry isolation.
+            return reason;
+        }
         if (audio?.ExcludesOwnProcess == true) return null;
         if (stopping || audio is null) return "Phiên thu âm đã dừng.";
+        await StopAudioAsync().ConfigureAwait(false);
+        return await StartProtectedAudioAsync().ConfigureAwait(false);
+    }
+
+    private async Task<string?> StartProtectedAudioAsync()
+    {
         try
         {
-            await StopAudioAsync().ConfigureAwait(false);
             await StartAudioAsync(true).ConfigureAwait(false);
             return null;
         }
@@ -149,7 +168,7 @@ public sealed class SystemAudioSession(bool useAzure) : CaptionSession
                 azure.Caption -= Emit;
                 azure.Failed -= ReportFailure;
                 try { await azure.StopAsync().ConfigureAwait(false); }
-                finally { azure = null; }
+                finally { azure = null; speechSettings = null; }
             }
         }
     }

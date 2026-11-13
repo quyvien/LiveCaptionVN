@@ -11,9 +11,10 @@ public sealed class AzureReadbackAudio : IReadbackAudio
     public const string NamMinh = "vi-VN-NamMinhNeural";
     private readonly string key;
     private readonly string region;
-    public AzureReadbackAudio()
+    public AzureReadbackAudio(AzureSpeechSettings? settings = null)
     {
-        (key, region) = AzureTranslation.ReadConfiguration();
+        var shared = settings ?? AzureSpeechSettings.Load();
+        key = shared.Key; region = shared.Region;
     }
 
     public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
@@ -45,34 +46,13 @@ public sealed class AzureReadbackAudio : IReadbackAudio
         {
             token.ThrowIfCancellationRequested();
             if (completed.Reason != ResultReason.SynthesizingAudioCompleted)
-                throw new UserMessageException("Azure không tổng hợp được giọng đọc. Kiểm tra quyền TTS và kết nối.");
+            {
+                var details = SpeechSynthesisCancellationDetails.FromResult(completed);
+                throw new UserMessageException(AzureSpeechErrors.Describe(details.ErrorCode, "Azure TTS"));
+            }
             return completed.AudioData;
         }
     }
 
-    public async Task PlayAsync(byte[] pcm, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        using var source = new RawSourceWaveStream(new MemoryStream(pcm, false), new WaveFormat(24000, 16, 1));
-        using var player = new WaveOut { BufferMilliseconds = 40, NumberOfBuffers = 2 };
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnStopped(object? sender, StoppedEventArgs e)
-        {
-            if (e.Exception is null) done.TrySetResult(); else done.TrySetException(e.Exception);
-        }
-        player.PlaybackStopped += OnStopped;
-        player.Init(source);
-        var gate = new object();
-        using var registration = token.Register(() => { lock (gate) player.Stop(); });
-        try
-        {
-            lock (gate) { token.ThrowIfCancellationRequested(); player.Play(); }
-            await done.Task.WaitAsync(token).ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (gate) player.Stop();
-            player.PlaybackStopped -= OnStopped;
-        }
-    }
+    public Task PlayAsync(byte[] pcm, CancellationToken token) => MemoryAudioPlayer.PlayPcmAsync(pcm, new WaveFormat(24000, 16, 1), token);
 }

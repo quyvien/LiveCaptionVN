@@ -4,7 +4,7 @@ using Microsoft.CognitiveServices.Speech.Translation;
 
 namespace LiveCaptionVN;
 
-public sealed class AzureTranslation
+public sealed class AzureTranslation(AzureSpeechSettings? settings = null)
 {
     private SpeechTranslationConfig? config;
     private AudioStreamFormat? format;
@@ -19,19 +19,14 @@ public sealed class AzureTranslation
 
     public static (string Key, string Region) ReadConfiguration()
     {
-        string key = Environment.GetEnvironmentVariable("SPEECH_KEY")?.Trim() ?? "";
-        string region = Environment.GetEnvironmentVariable("SPEECH_REGION")?.Trim() ?? "";
-        if (key.Length == 0 || region.Length == 0)
-            throw new UserMessageException("Thiếu SPEECH_KEY hoặc SPEECH_REGION. Đặt biến môi trường rồi mở lại app; hoặc chọn Mô phỏng.");
-        if (!System.Text.RegularExpressions.Regex.IsMatch(region, "^[a-z0-9-]+$"))
-            throw new UserMessageException("SPEECH_REGION phải là tên vùng (ví dụ southeastasia), không phải URL.");
-        return (key, region);
+        var shared = AzureSpeechSettings.Load();
+        return (shared.Key, shared.Region);
     }
 
     public async Task StartAsync()
     {
-        var settings = ReadConfiguration();
-        config = SpeechTranslationConfig.FromSubscription(settings.Key, settings.Region);
+        var shared = settings ?? AzureSpeechSettings.Load();
+        config = SpeechTranslationConfig.FromSubscription(shared.Key, shared.Region);
         config.SpeechRecognitionLanguage = "en-US";
         config.AddTargetLanguage("vi");
         format = AudioStreamFormat.GetWaveFormatPCM(16000, 16, 1);
@@ -69,13 +64,7 @@ public sealed class AzureTranslation
     {
         if (stopping) return;
         // Never forward raw SDK details: they can contain endpoints or credentials.
-        string message = e.ErrorCode switch
-        {
-            CancellationErrorCode.AuthenticationFailure => "Azure từ chối xác thực. Kiểm tra khóa, vùng và quyền của tài nguyên Speech.",
-            CancellationErrorCode.ConnectionFailure => "Mất kết nối Azure. Kiểm tra mạng và vùng rồi bấm Bắt đầu lại.",
-            CancellationErrorCode.TooManyRequests => "Azure đang nhận quá nhiều yêu cầu. Chờ một lúc rồi bấm Bắt đầu lại.",
-            _ => "Azure đã hủy phiên. Kiểm tra mạng, cấu hình và hạn mức rồi bấm Bắt đầu lại."
-        };
+        string message = AzureSpeechErrors.Describe(e.ErrorCode, "Azure Speech Translation");
         Failed?.Invoke(message);
     }
 
