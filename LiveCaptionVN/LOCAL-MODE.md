@@ -1,0 +1,127 @@
+# Lồng tiếng trên máy: Whisper.net → NLLB-200 → Piper
+
+Chế độ này xử lý trên Windows, không đọc `SPEECH_KEY`, `SPEECH_REGION` hoặc khóa API khác. Cần Internet để cài thư viện/tải model **một lần**; sau đó suy luận dùng file tại máy, không gọi Azure hoặc Hugging Face. Model không được tự tải trong lúc bấm Bắt đầu.
+
+## Chạy ngay trên máy hiện tại
+
+Các runtime và model đã được tải trong workspace này, đã thử suy luận bằng mẫu tiếng Anh thật. Mở app:
+
+```powershell
+dotnet run --project "D:\Phien-dich-truc-tiep\LiveCaptionVN\LiveCaptionVN.csproj" --configuration Release
+```
+
+Mặc định chọn **Lồng tiếng trên máy (không khóa API)**, bật Đọc bản dịch và dùng **Piper • vais1000 medium**. Mở YouTube tiếng Anh rồi bấm **Bắt đầu** một lần. Đợi nạp model; lần đầu đo được khoảng 15 giây trên CPU máy phát triển. Sau đó nghe/dịch theo từng đoạn, không cần bấm tiếp. **Tắt giọng đọc** chỉ dừng đọc; **Dừng** dừng cả nguồn thu, xử lý và phát.
+
+Azure và giọng Hoài My/Nam Minh hiện được **ẩn khỏi giao diện thường**, nhưng toàn bộ mã và tài liệu được giữ lại. Khi đã cấu hình và muốn dùng lại, thêm `-- --azure` vào lệnh chạy hoặc dùng script Azure riêng `Start-LiveCaptionVN.ps1`. Chạy bình thường và tác vụ Run Task mặc định của VS Code không hỏi khóa. Có thể chạy với `-- --mock` để mở chế độ mô phỏng đã tắt đọc.
+
+## Cài lại trên máy hoặc workspace khác
+
+Chạy từ thư mục workspace:
+
+```powershell
+& .\scripts\Setup-LocalMode.ps1 -DownloadSample
+```
+
+Script tải uv 0.13.8, kiểm tra SHA-256, tạo Python 3.11.18 và môi trường riêng dưới `.local-runtime`. Cài PyTorch CPU 2.6.0, Transformers 4.46.3, Piper 1.8.0 cùng các phiên bản trong `local/requirements.txt`. Python được cài với `--no-registry --no-bin`: không đăng ký vào Registry hoặc thêm PATH hệ thống. Không cần Python đang cài sẵn, quyền quản trị hay CUDA.
+
+Model khoảng 2,7 GB; runtime, thư viện và cache cần thêm vài GB. Không commit `.local-runtime`, `models` hoặc `artifacts` lên GitHub. Script có thể chạy lại để tải phần còn thiếu. `-RuntimeOnly` chỉ cài thư viện; không tải model. `-DownloadSample` thêm mẫu công khai JFK từ kho whisper.cpp vào `artifacts/samples/jfk.wav`, không phải ghi âm thiết bị của người dùng.
+
+Tải bằng Python sau khi đã có runtime:
+
+```powershell
+& .\.local-runtime\venv\Scripts\python.exe .\local\download_models.py --sample
+```
+
+## Thư mục và nguồn model
+
+```text
+D:\Phien-dich-truc-tiep\
+  .local-runtime\venv\Scripts\python.exe
+  local\worker.py
+  models\
+    whisper\ggml-base.en.bin
+    nllb-200-distilled-600M\
+      config.json
+      generation_config.json
+      pytorch_model.bin
+      sentencepiece.bpe.model
+      tokenizer.json
+      tokenizer_config.json
+      special_tokens_map.json
+      README.md
+    piper\
+      vi_VN-vais1000-medium.onnx
+      vi_VN-vais1000-medium.onnx.json
+      MODEL_CARD
+```
+
+- Whisper base English: [ggml-base.en.bin từ whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin), dùng [Whisper.net](https://github.com/sandrohanea/whisper.net). Runtime .NET CPU đã khai báo qua NuGet; tải model không thay thế NuGet runtime.
+- NLLB: [facebook/nllb-200-distilled-600M](https://huggingface.co/facebook/nllb-200-distilled-600M/tree/main). Cần đủ weights và các file tokenizer/config ở trên, không chỉ `config.json`. Nguồn `eng_Latn`, đích `vie_Latn`.
+- Piper: [model và config vi_VN-vais1000-medium](https://huggingface.co/rhasspy/piper-voices/tree/main/vi/vi_VN/vais1000/medium). Giữ nguyên tên `.onnx` và `.onnx.json`; giọng đơn, PCM16 mono 22.050 Hz. Giữ cả `MODEL_CARD` khi sao chép model.
+
+Mặc định app tìm workspace qua project ở thư mục cha. Nếu chép bản build sang vị trí khác, có thể đặt `LIVECAPTIONVN_HOME` trong PowerShell thành đường dẫn workspace chứa `models`, `local` và `.local-runtime`, rồi chạy app từ cùng terminal. Đây là đường dẫn, không phải khóa API.
+
+Nếu thiếu file, app liệt kê **đường dẫn cụ thể** còn thiếu và chỉ tới `Setup-LocalMode.ps1`; lỗi này không yêu cầu khóa Azure. Không đổi tên file downloaded thành các tên khác. Nếu file bị hỏng, thay đúng file từ nguồn tương ứng rồi thử lại.
+
+## Luồng xử lý và giới hạn bản thử nghiệm
+
+- `LoopbackAudio` vẫn cung cấp PCM16 mono 16 kHz. Khi đọc được bật, WASAPI process loopback loại tiến trình LiveCaptionVN và tiến trình con, gồm Python worker. Video và Piper được phép phát cùng một loa/tai nghe.
+- Mở process loopback thất bại: giữ phụ đề bằng nguồn thường, báo lý do và không cho Piper phát để tránh tự thu lại. Nguồn process loopback của Windows thu các đầu ra hệ thống, không giới hạn vào một tab YouTube.
+- `LocalSegmenter` dùng năng lượng âm thanh, preroll 200 ms, chốt đoạn sau 700 ms im lặng hoặc tối đa 6 giây. Âm thanh thu chỉ ở RAM. Kênh nhận dạng tối đa hai đoạn chờ; quá tải bỏ đoạn cũ để ưu tiên phần mới. Cắt cứng ở 6 giây có thể làm mất ngữ cảnh/cắt từ ở biên đoạn.
+- Whisper.net chép tiếng Anh. App hiện tiếng Anh tạm trong khi NLLB dịch. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
+- NLLB CPU dùng dynamic INT8 cho các lớp Linear để giảm thời gian và bộ nhớ; vẫn dùng checkpoint distilled 600M. Chất lượng có thể thay đổi so với FP32. Không tuyên bố độ chính xác dựa trên một mẫu. Đầu vào tối đa 256 token cho mỗi đoạn.
+- Một Python worker giữ NLLB/Piper trong RAM và nhận lệnh JSON qua stdin/stdout, không mở HTTP server/cổng mạng. Hai tác vụ này chạy tuần tự; Whisper ở tiến trình C#. Worker dùng `local_files_only` và biến offline, không dùng endpoint dịch vụ.
+- Giọng chờ tối đa 3 đoạn, bỏ đoạn cũ hoặc quá 8 giây; tất cả câu **đã chốt** vẫn giữ trong lịch sử RAM. Đoạn bị bỏ trước nhận dạng vì quá tải không thể có trong lịch sử.
+- Tắt đọc hủy playback và hàng đợi; nếu Piper đang tổng hợp, trả lời của nó được nhận rồi bỏ để không phá giao thức dịch dùng chung. Phụ đề tiếp tục. Dừng/đóng app hủy Whisper, dừng thu, kết thúc Python worker cùng tiến trình con và hủy bộ phát trong app.
+
+Đây là xử lý theo đoạn, không phải dịch đồng thời từng từ. Độ trễ còn gồm thời gian gom đoạn, suy luận, cạnh tranh CPU và hàng đợi. Nhạc nền có thể kích hoạt bộ phát hiện năng lượng và gây chép sai/hallucination; nên thử video lời rõ, ít nhạc. Có thể dùng CPU khi chưa cài CUDA dù máy có GPU. Không tự tải CUDA hay thay driver trong bản này.
+
+## Giấy phép và phạm vi dùng
+
+NLLB-200 distilled 600M được Meta phát hành theo **CC-BY-NC-4.0**, hướng tới nghiên cứu, không phải model triển khai sản phẩm thương mại. Bản tích hợp này dành cho **thử nghiệm cá nhân phi thương mại** theo yêu cầu. Đọc [model card](https://huggingface.co/facebook/nllb-200-distilled-600M) trước khi mở rộng phân phối/sử dụng.
+
+Piper engine hiện tại là GPL-3.0-or-later; Whisper.net là MIT. Voice vais1000 có dataset ghi CC-BY-4.0 trong `MODEL_CARD`, đồng thời ghi nguồn fine-tune. Giữ thông tin model và nguồn; không tự coi mọi thành phần có cùng giấy phép. Model/runtime không được đưa vào repository nguồn.
+
+## Build và kiểm tra
+
+```powershell
+dotnet build .\LiveCaptionVN\LiveCaptionVN.csproj --configuration Release
+```
+
+```powershell
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release
+```
+
+Thử **ba model thật** bằng file tiếng Anh mẫu, đồng thời thử phát 700 ms rồi hủy:
+
+```powershell
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release -- --local-smoke .\artifacts\samples\jfk.wav --play
+```
+
+Phép thử này xóa hai biến Azure riêng trong tiến trình test. Kết quả ở `artifacts/local-smoke/result.json` và giọng Việt mẫu ở `artifacts/local-smoke/translated.wav`. Chỉ sample công khai được xuất WAV; app không ghi âm thanh loopback ra đĩa. Kết quả này chưa xác nhận luồng thu YouTube hoặc nghe giọng bằng tai người dùng.
+
+## Kết quả thật trên máy phát triển — 14/11/2026
+
+Windows 11 x64, 16 GB RAM, CPU inference; RTX 3060 không được dùng. Mẫu JFK đã chép được nội dung tiếng Anh và dịch thành tiếng Việt, Piper sinh WAV không im lặng 7,45 giây. Không đặt khóa Azure.
+
+| Hạng mục | Lần đo CPU INT8 cuối |
+|---|---:|
+| Nạp Whisper + NLLB + Piper | 15,34 giây |
+| Chép mẫu bằng Whisper.net | 1,22 giây |
+| Dịch NLLB | 2,70 giây |
+| Tổng hợp Piper | 0,43 giây |
+| Thời gian hủy phát sau 700 ms phát thử | 32,29 ms |
+| Kết thúc worker giữa lúc dịch | 36,42 ms |
+
+Lần đo FP32 trước tối ưu mất 6,53 giây dịch; cùng mẫu với INT8 mất khoảng 2,5–2,7 giây. Đây là vài phép đo trên mẫu, không phải benchmark thống kê hay cam kết độ trễ YouTube. Đã thử hủy một yêu cầu tổng hợp rồi tiếp tục dịch thành công bằng cùng worker. Đã thử hủy worker khi đang dịch, tiến trình kết thúc. Playback đã gọi thiết bị Windows thành công và hủy được; chất giọng/nghe được ở thiết bị người dùng vẫn cần xác nhận.
+
+## Thử YouTube trên Windows
+
+1. Đóng bản app cũ. Chạy lệnh mở app ở đầu tài liệu. Giữ **Lồng tiếng trên máy**, bật đọc; **không nhập khóa Azure**.
+2. Cho trình duyệt và LiveCaptionVN phát trên cùng loa/tai nghe. Mở YouTube tiếng Anh ít nhạc nền rồi bấm Bắt đầu một lần. Chờ nạp model xong, kiểm tra nguồn ghi process loopback loại app và tiến trình con.
+3. Kiểm tra thanh mức theo video, tiếng Anh xuất hiện, tiếp theo bản Việt và tiếng Piper. Giữ video chạy khi AI đọc để xác nhận vẫn dịch câu tiếp theo.
+4. Tạm dừng video lúc AI còn đọc. Sau khi đệm video hết, không được có phụ đề mới từ tiếng AI. Phát lại để kiểm tra dịch tiếp. Chưa xác nhận ca này bằng YouTube thật trong phiên triển khai.
+5. Bấm Tắt giọng đọc: tiếng dừng nhưng phụ đề tiếp tục. Bấm Dừng khi AI đọc: cả thu và giọng dừng; Bắt đầu lại không đọc đoạn cũ. Thử đóng app khi đang đọc.
+6. Đo 10 câu: ghi lúc từ cuối câu tiếng Anh phát xong (`t_end`), lúc bản dịch chốt (`t_final`), lúc giọng Việt bắt đầu (`t_voice`). Tính `t_final - t_end` và `t_voice - t_end`, ghi từng lượt, trung vị và lớn nhất. Đo tay chỉ xấp xỉ; không dùng thời điểm Bắt đầu hay độ dài file mẫu thay mốc kết thúc lời nói.
+
+Khi báo kết quả, gửi thiết bị, video, có nghe giọng Việt không, có tiếp tục dịch khi AI đọc không, AI có tạo thêm phụ đề không, Dừng có ngắt tiếng không và nội dung lỗi. Nếu chậm, đóng ứng dụng nặng và dùng câu ngắn; không đánh đồng test WAV đạt với nghiệm thu YouTube đạt.

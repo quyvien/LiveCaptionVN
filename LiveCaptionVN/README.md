@@ -1,6 +1,8 @@
 # LiveCaptionVN
 
-Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Có tùy chọn đọc bản dịch tiếng Việt bằng Azure TTS, mặc định tắt. Chưa có micro, phụ đề nổi, đăng nhập hay lưu bản ghi.
+Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Mặc định **Lồng tiếng trên máy** với Whisper.net, NLLB-200 distilled 600M và Piper; không cần khóa API. Azure và giọng Hoài My/Nam Minh vẫn là chế độ chọn riêng. Chưa có micro, phụ đề nổi, đăng nhập hay lưu bản ghi.
+
+Mục tiêu chính là **lồng tiếng Việt trực tiếp khi xem YouTube**: video vẫn chạy, một lần Bắt đầu mở phiên nghe → dịch → phụ đề Anh–Việt → đọc từng đoạn Việt đã chốt. Không cần bấm lại sau mỗi câu. Nút **Tắt giọng đọc** giữ phiên phụ đề; nút **Dừng** dừng cả nghe và đọc. [Hướng dẫn model, kết quả đo và thử chế độ trên máy](LOCAL-MODE.md). Tài liệu Azure bên dưới chỉ áp dụng khi chọn chế độ Azure.
 
 ## Chạy ứng dụng
 
@@ -12,15 +14,21 @@ dotnet run --project "D:\Phien-dich-truc-tiep\LiveCaptionVN\LiveCaptionVN.csproj
 
 Hoặc mở `bin\Release\net10.0-windows\LiveCaptionVN.exe` sau khi build. Máy chạy cần Windows Desktop Runtime .NET 10 (máy phát triển đã có cùng SDK).
 
-## Ba chế độ
+## Bốn chế độ
 
-- **Mô phỏng phụ đề (không thu âm)**: mặc định. Bấm Bắt đầu để chạy câu mẫu Anh–Việt. Hai bản tạm lần lượt cập nhật cùng vùng; chỉ kết quả chốt vào lịch sử. Thanh âm lượng ở 0% vì không thu âm. Dừng và Bắt đầu để mở phiên mới.
+Giao diện thường chỉ hiển thị **ba chế độ**: trên máy, mô phỏng, kiểm tra âm thanh. Azure và hai giọng đám mây được ẩn theo lựa chọn người dùng; không xóa backend, kiểm thử hay tài liệu. Để mở lại giao diện Azure, thêm `-- --azure` vào lệnh chạy. Giọng Piper trong chế độ trên máy được hiển thị bằng nhãn cố định thay vì bộ chọn giọng Azure không dùng được.
+
+- **Lồng tiếng trên máy (không khóa API)** (mặc định): Whisper.net base.en → NLLB-200 distilled 600M eng_Latn/vie_Latn → Piper vais1000 medium. Nạp model trước khi thu, phát từ RAM trong app. Cần tải model/runtime một lần; thiếu file sẽ báo đường dẫn và chỉ tới `scripts/Setup-LocalMode.ps1`. Sau khi tải xong, suy luận offline. Có độ trễ do gom đoạn và suy luận CPU.
+
+- **Mô phỏng phụ đề (không thu âm)**: chọn chế độ này và tắt giọng đọc để thử offline. Bấm Bắt đầu để chạy câu mẫu Anh–Việt. Hai bản tạm lần lượt cập nhật cùng vùng; chỉ kết quả chốt vào lịch sử. Thanh âm lượng ở 0% vì không thu âm. Dừng và Bắt đầu để mở phiên mới.
 - **Kiểm tra âm thanh hệ thống**: thu từ đầu ra mặc định của Windows, không cần Azure; thanh mức hiển thị peak của PCM đã chuyển đổi. Chưa tạo phụ đề từ video trong chế độ này.
-- **Azure: dịch Anh → Việt**: dùng khóa và vùng từ môi trường tiến trình, gửi âm thanh tới Azure Speech sau khi bấm Bắt đầu. `TranslationRecognizer` chạy liên tục với nguồn `en-US`, đích `vi` và `PushAudioInputStream`. Thông báo gửi dữ liệu hiện trước khi bắt đầu.
+- **YouTube / video: lồng tiếng Việt** (Azure): dùng khóa và vùng từ môi trường tiến trình, gửi âm thanh tới Azure Speech sau khi bấm Bắt đầu. `TranslationRecognizer` chạy liên tục với nguồn `en-US`, đích `vi` và `PushAudioInputStream`. Tự đọc giọng Hoài My sau mỗi câu Việt chốt. Thông báo gửi dữ liệu hiện trước khi bắt đầu.
 
 Lịch sử giữ toàn bộ câu chốt của phiên trong RAM, mới nhất ở trên, độc lập với việc bỏ đoạn đọc để bắt kịp. Phiên mới xóa lịch sử cũ. Mã kết quả dùng để chống callback chốt trùng; hai câu có cùng nội dung nhưng mã khác vẫn được giữ. Kết quả tạm không thêm lịch sử. Khi Dừng, app bỏ qua callback từ phiên cũ; câu đang nói dở có thể chưa được chốt.
 
 ## Cấu hình Azure khi có tài nguyên Speech
+
+Nếu app báo thiếu biến dù đã cấu hình trong terminal khác, xem [AZURE-SETUP.md](AZURE-SETUP.md): nguyên nhân môi trường tiến trình, chẩn đoán không in khóa, script nhập ẩn và hướng dẫn Run Task/attach debugger của VS Code.
 
 Tên biến: `SPEECH_KEY` và `SPEECH_REGION`. Vùng là tên vùng, ví dụ `southeastasia`, cùng vùng với tài nguyên cấp khóa; không dùng URL. Đặt chúng trên máy, không gửi khóa vào cuộc trò chuyện, không thêm khóa vào mã nguồn hoặc commit.
 
@@ -71,16 +79,16 @@ dotnet run --project LiveCaptionVN.Checks/LiveCaptionVN.Checks.csproj --configur
 
 Bộ kiểm tra mở một cửa sổ WPF tạm, phát sự kiện controls trong chương trình, rồi đóng cửa sổ. Không thu WASAPI, không phát âm thanh và không gọi Azure. Các biến Azure được thay đổi riêng trong tiến trình kiểm tra rồi phục hồi. Test dùng Media Foundation thật trên Windows với dữ liệu tổng hợp, kiểm tra độ dài dữ liệu, biên độ và tần số đầu ra; không chứng minh thiết bị âm thanh thật hoạt động.
 
-Đây là chương trình kiểm tra bằng assertions, chạy bằng `dotnet run` như trên (không dùng `dotnet test`). Hiện có 47 kiểm tra logic/chuyển đổi/hàng đợi đọc và 33 kiểm tra WPF, trong đó lỗi kết nối/đóng phiên dùng session giả lập. Mã thu ở `LoopbackAudio.cs`, Azure ở `AzureTranslation.cs`, điều phối phiên/mô phỏng ở `Sessions.cs`, xử lý phụ đề ở `CaptionState.cs` và giao diện ở `MainWindow.xaml(.cs)`.
+Đây là chương trình kiểm tra bằng assertions, chạy bằng `dotnet run` như trên (không dùng `dotnet test`). Hiện có 64 kiểm tra logic/chuyển đổi/hàng đợi đọc và 37 kiểm tra WPF, trong đó lỗi kết nối/đóng phiên dùng session giả lập. Mã thu ở `LoopbackAudio.cs`, Azure ở `AzureTranslation.cs`, điều phối phiên/mô phỏng ở `Sessions.cs`, xử lý phụ đề ở `CaptionState.cs` và giao diện ở `MainWindow.xaml(.cs)`.
 
 ## Thử với video tiếng Anh
 
 1. Đóng bản app cũ trước khi build để tránh lỗi DLL đang bị sử dụng. Trong terminal PowerShell của VS Code, chạy lệnh build rồi lệnh chạy ở trên.
-2. Chạy **Mô phỏng** trước: bấm Bắt đầu, quan sát dòng tạm thay thế tại chỗ và mỗi câu chốt thêm đúng một hàng. Bấm Dừng rồi Bắt đầu để thử phiên mới.
+2. Nếu chưa có Azure, chọn **Mô phỏng**, tắt đọc, rồi bấm Bắt đầu: quan sát dòng tạm thay thế tại chỗ và mỗi câu chốt thêm đúng một hàng. Bấm Dừng rồi Bắt đầu để thử phiên mới.
 3. Chọn **Kiểm tra âm thanh hệ thống** rồi Bắt đầu. Mở video tiếng Anh trên YouTube hoặc trình phát; kiểm tra nghe rõ qua loa/tai nghe mặc định Windows. Thanh mức phải thay đổi theo tiếng. Chế độ này không tạo phụ đề từ video.
 4. Tạm dừng video và các nguồn âm thanh khác. Sau khoảng một giây, thanh mức về gần 0%, trạng thái chờ âm thanh, không báo lỗi. Phát lại để kiểm tra có nhận tiếng lại.
 5. Dừng → Bắt đầu và phát lại video, lặp ba lượt. Đóng app trong lúc đang thu, mở lại và thử lại để kiểm tra giải phóng thiết bị.
-6. Sau khi cấu hình Azure hợp lệ, chọn **Azure: dịch Anh → Việt** rồi Bắt đầu. Kiểm tra tiếng Anh, tiếng Việt tạm và kết quả chốt. Thử sai cấu hình và ngắt mạng theo bảng trong `TEST-RESULTS.md`; không tắt mạng trong lúc cần dùng dịch vụ khác.
+6. Sau khi cấu hình Azure hợp lệ, giữ **YouTube / video: lồng tiếng Việt** cùng đọc Hoài My, rồi Bắt đầu một lần. Kiểm tra tiếng Anh, tiếng Việt tạm, kết quả chốt và tiếng Việt được đọc trong lúc video chạy. Thử sai cấu hình và ngắt mạng theo bảng trong `TEST-RESULTS.md`; không tắt mạng trong lúc cần dùng dịch vụ khác.
 
 Khi báo kết quả, gửi tên chế độ, tên thiết bị hiển thị, thanh mức có phản hồi không, Bắt đầu lại có hoạt động không và nội dung lỗi nếu có. Không gửi khóa. Nếu thanh mức đứng 0 khi vẫn nghe video, kiểm tra trình phát có dùng đúng đầu ra mặc định không; Dừng rồi Bắt đầu sau khi đổi đầu ra. Nếu build báo DLL bị khóa, đóng cửa sổ LiveCaptionVN đang chạy rồi build lại.
 

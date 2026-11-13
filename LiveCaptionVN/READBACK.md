@@ -3,9 +3,9 @@
 ## Sử dụng
 
 1. Cấu hình `SPEECH_KEY` và `SPEECH_REGION` như README; tài nguyên Azure cần hỗ trợ Speech Synthesis và hai giọng Việt. Không đưa khóa vào file mã nguồn hoặc nhật ký.
-2. Mở LiveCaptionVN. **Đọc bản dịch** mặc định tắt. Chọn **Hoài My** (`vi-VN-HoaiMyNeural`) hoặc **Nam Minh** (`vi-VN-NamMinhNeural`). Bật đọc, chọn chế độ, bấm **Bắt đầu**. Chỉ bật tùy chọn khi app đang dừng sẽ không mở thiết bị hoặc gọi TTS.
-3. Sau khi thiết lập xong, các câu Việt mới đã chốt được đọc tự động. Phụ đề tạm không được đọc. Bật đọc giữa phiên không đọc lại lịch sử. Khi đang thiết lập hoặc đọc bị lỗi/không khả dụng, phụ đề vẫn tiếp tục nhưng không đưa câu vào hàng đợi đọc.
-4. Tắt đọc để dừng ngay giọng đang phát và hủy hàng đợi. Đổi giọng cũng hủy đoạn đang đọc/hàng đợi; giọng mới áp dụng từ câu mới tiếp theo. **Dừng** hoặc đóng cửa sổ hủy đọc trước khi giải phóng nguồn thu/recognizer.
+2. Mở LiveCaptionVN. Chế độ **YouTube / video: lồng tiếng Việt** và **Đọc bản dịch** đã được chọn sẵn, mặc định **Hoài My** (`vi-VN-HoaiMyNeural`). Mở video tiếng Anh rồi bấm **Bắt đầu** một lần cho cả phiên. Có thể chọn **Nam Minh** (`vi-VN-NamMinhNeural`). Chưa bấm Bắt đầu thì không mở thiết bị hoặc gọi TTS.
+3. Các câu Việt đã chốt được đọc tự động; phụ đề tạm không được đọc. Những câu chốt đến trong lúc khởi động/thiết lập đọc được giữ tối đa 3 đoạn chờ và áp dụng cùng hạn 8 giây trước khi phát. Bật đọc giữa phiên không đọc lại lịch sử có trước đó. Khi đọc lỗi/không khả dụng, phụ đề vẫn tiếp tục nhưng không đưa câu vào hàng đợi đọc.
+4. Bấm **Tắt giọng đọc** để dừng ngay giọng đang phát và hủy hàng đợi, giữ phụ đề. Bấm **Bật giọng đọc** để đọc lại từ câu mới. Đổi giọng cũng hủy đoạn đang đọc/hàng đợi; giọng mới áp dụng từ câu mới tiếp theo. **Dừng** hoặc đóng cửa sổ hủy đọc trước khi giải phóng nguồn thu/recognizer.
 5. Lỗi tổng hợp/phát âm được báo tại dòng trạng thái đọc riêng. Phiên phụ đề tiếp tục. Sau khi sửa mạng/cấu hình/quyền TTS, tắt rồi bật đọc để thử lại.
 
 Mô phỏng phụ đề không cần khóa, nhưng bật giọng AI trong chế độ mô phỏng vẫn cần Azure thật và mạng. Khi bật đọc, văn bản dịch tiếng Việt được gửi tới Azure TTS. Âm thanh tổng hợp chỉ ở RAM; không tạo WAV/MP3 trên đĩa, không mở trình phát bên ngoài.
@@ -14,7 +14,7 @@ Mô phỏng phụ đề không cần khóa, nhưng bật giọng AI trong chế 
 
 `WasapiRecorderBuilder.WithProcessLoopback(Environment.ProcessId, ExcludeTargetProcessTree)` dùng WASAPI process loopback của Windows để loại tiếng từ chính LiveCaptionVN và tiến trình con. Bộ phát `WaveOut` nằm trong tiến trình LiveCaptionVN. `SpeechSynthesizer` được tạo với `AudioConfig = null`, tổng hợp về `AudioData`, không tự phát ra loa bằng SDK.
 
-Nguồn process loopback là nguồn hệ thống **mọi đầu ra**, không gắn riêng với loa/tai nghe mặc định. Windows cung cấp lọc theo tiến trình cho nguồn ảo này. App hiển thị phạm vi đó ở dòng thiết bị. Khi đọc tắt từ đầu phiên, nguồn thường vẫn là loopback của đầu ra mặc định. Sau khi từng bật đọc thành công trong phiên, nguồn process loopback được giữ đến hết phiên, kể cả khi tắt đọc, để tránh thu phần đuôi tiếng AI còn ở bộ đệm. Phiên mới bắt đầu với nguồn thường rồi chỉ chuyển khi cần đọc.
+Nguồn process loopback là nguồn hệ thống **mọi đầu ra**, không gắn riêng với loa/tai nghe mặc định. Windows cung cấp lọc theo tiến trình cho nguồn ảo này. App hiển thị phạm vi đó ở dòng thiết bị. Phiên lồng tiếng mặc định thiết lập process loopback ngay từ đầu, trước khi cho phát TTS. Khi đọc tắt từ đầu phiên, nguồn thường vẫn là loopback của đầu ra mặc định. Sau khi từng bật đọc thành công trong phiên, nguồn process loopback được giữ đến hết phiên, kể cả khi tắt đọc, để tránh thu phần đuôi tiếng AI còn ở bộ đệm.
 
 Khi bật đọc giữa phiên: ngừng nguồn thu cũ, thiết lập process loopback, rồi mới bật worker tổng hợp/phát. Có thể có một khoảng ngắt âm thanh ngắn khi đổi nguồn; lịch sử và recognizer không được tạo lại. Nếu không thiết lập được process loopback, app giải phóng nguồn thử và khôi phục nguồn thường, báo lý do ở trạng thái đọc, không cho worker đọc chạy. Nếu cả việc khôi phục nguồn thu thất bại, app báo lỗi phiên để người dùng bắt đầu lại.
 
@@ -33,7 +33,7 @@ Mã chính: `Readback.cs` (chính sách và worker), `AzureReadbackAudio.cs` (TT
 ## Kiểm thử đã thực hiện
 
 - Build Release thành công, 0 lỗi/cảnh báo.
-- 47 kiểm tra logic/âm thanh tổng hợp/hàng đợi và 33 kiểm tra WPF đạt. Có các ca FIFO, chống trùng, bỏ cũ khi đầy/quá tuổi, không đọc bản tạm, giữ toàn bộ lịch sử, không phát chồng, chọn giọng, hủy trong tổng hợp/phát, hủy khi tắt đọc/Dừng/đóng, lỗi TTS không dừng phụ đề và từ chối đọc nếu không cách ly nguồn thu được. Backend TTS/playback và lỗi process loopback trong các ca này là giả lập.
+- 64 kiểm tra logic/âm thanh tổng hợp/hàng đợi và 37 kiểm tra WPF đạt. Có các ca FIFO, chống trùng, bỏ cũ khi đầy/quá tuổi, không đọc bản tạm, giữ toàn bộ lịch sử, không phát chồng, chọn giọng, hủy trong tổng hợp/phát, hủy khi tắt đọc/Dừng/đóng, lỗi TTS không dừng phụ đề và từ chối đọc nếu không cách ly nguồn thu được. Backend TTS/playback và lỗi process loopback trong các ca này là giả lập.
 - Kiểm tra API trên Windows thật: kích hoạt nguồn process loopback loại cây tiến trình thành công, sau đó dispose. **Không gọi StartRecording, không phát âm thanh, không gọi Azure trong phép thử này.** Đây chỉ là kiểm tra khả năng kích hoạt API, chưa chứng minh lọc âm hoạt động.
 - Môi trường triển khai chưa có `SPEECH_KEY`/`SPEECH_REGION`. Chưa tổng hợp hai giọng thật, chưa kiểm tra video và tiếng AI đồng thời, chưa xác nhận mức âm từ video hoặc giọng AI không sinh thêm phụ đề.
 
@@ -59,6 +59,8 @@ dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --config
 6. Nếu gặp lỗi TTS, ghi thông báo ở dòng đọc và kiểm tra phụ đề vẫn tiếp tục. Không gửi khóa. Báo tên thiết bị, giọng đã chọn, tiếng AI có gây thêm phụ đề không, và Dừng có dừng tiếng không.
 
 Thử cả bật đọc trước Bắt đầu và bật giữa phiên. Kiểm tra đổi đầu ra bằng Dừng rồi Bắt đầu lại. Kết quả các ca thật cần cập nhật vào `TEST-RESULTS.md`, không coi các test giả lập là nghiệm thu thu/phát thật.
+
+Luồng mặc định một lần Bắt đầu, nút tắt giọng và câu chốt đến trong lúc khởi động đã được bổ sung vào kiểm tra WPF. Xem [YOUTUBE-ACCEPTANCE.md](YOUTUBE-ACCEPTANCE.md) để thực hiện và ghi nhận các ca nghiệm thu thực tế.
 
 ## Tài liệu API
 
