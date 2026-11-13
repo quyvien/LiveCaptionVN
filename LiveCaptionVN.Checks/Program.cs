@@ -23,7 +23,7 @@ Check(state.History.Count == 1 && state.English == "Hello there.", "Duplicate fi
 state.Apply(new("b", "Hello there.", "Xin chao.", true));
 Check(state.History.Count == 2, "Repeated text in a different utterance retained");
 for (int i = 0; i < 30; i++) state.Apply(new("id-" + i, "Sentence " + i, "Dich", true));
-Check(state.History.Count == 12 && state.History[0].English == "Sentence 29", "History bounded to latest 12 finals");
+Check(state.History.Count == 32 && state.History[0].English == "Sentence 29", "All finalized captions retained independently of playback backlog");
 state.Reset();
 state.Apply(new("a", "New session", "Phien moi", true));
 Check(state.History.Count == 1 && state.English == "New session", "Session reset clears previous IDs");
