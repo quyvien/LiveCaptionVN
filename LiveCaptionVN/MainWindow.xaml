@@ -14,28 +14,34 @@
   </Grid.RowDefinitions>
   <StackPanel>
    <TextBlock Text="LiveCaptionVN" FontSize="28" FontWeight="Bold" Foreground="#123047"/>
-   <TextBlock Text="Phụ đề Anh – Việt từ âm thanh hệ thống" Margin="0,4,0,18" Foreground="#455568"/>
+   <TextBlock Text="Lồng tiếng Việt trực tiếp khi xem YouTube • phụ đề Anh–Việt" Margin="0,4,0,18" Foreground="#455568" TextWrapping="Wrap"/>
   </StackPanel>
   <WrapPanel Grid.Row="1">
-   <ComboBox x:Name="ModeBox" SelectedIndex="1" Width="260" Margin="0,0,14,10" Padding="8" SelectionChanged="Mode_Changed">
+   <ComboBox x:Name="ModeBox" SelectedIndex="3" Width="260" Margin="0,0,14,10" Padding="8" SelectionChanged="Mode_Changed">
     <ComboBoxItem Content="Kiểm tra âm thanh hệ thống"/>
     <ComboBoxItem Content="Mô phỏng phụ đề (không thu âm)"/>
-    <ComboBoxItem Content="Azure: dịch Anh → Việt"/>
+    <ComboBoxItem x:Name="AzureModeItem" Content="Azure: lồng tiếng Việt" Visibility="Collapsed" IsEnabled="False"/>
+    <ComboBoxItem Content="Lồng tiếng trên máy (không khóa API)"/>
    </ComboBox>
    <Button x:Name="StartButton" Content="Bắt đầu" Click="Start_Click" Margin="0,0,10,10"/>
    <Button x:Name="StopButton" Content="Dừng" Click="Stop_Click" IsEnabled="False" Margin="0,0,0,10"/>
   </WrapPanel>
   <StackPanel Grid.Row="2" Margin="0,0,0,14">
    <WrapPanel Margin="0,0,0,8">
-    <CheckBox x:Name="ReadCheck" Content="Đọc bản dịch" IsChecked="False" VerticalAlignment="Center" Margin="0,0,16,0" Checked="ReadSettings_Changed" Unchecked="ReadSettings_Changed"/>
+    <CheckBox x:Name="ReadCheck" Content="Đọc bản dịch" IsChecked="True" VerticalAlignment="Center" Margin="0,0,16,0" Checked="ReadSettings_Changed" Unchecked="ReadSettings_Changed"/>
     <ComboBox x:Name="VoiceBox" SelectedIndex="0" Width="230" SelectionChanged="ReadSettings_Changed">
-     <ComboBoxItem Content="Hoài My" Tag="vi-VN-HoaiMyNeural"/>
-     <ComboBoxItem Content="Nam Minh" Tag="vi-VN-NamMinhNeural"/>
+     <ComboBoxItem x:Name="HoaiMyItem" Content="Hoài My" Tag="vi-VN-HoaiMyNeural" Visibility="Collapsed"/>
+     <ComboBoxItem x:Name="NamMinhItem" Content="Nam Minh" Tag="vi-VN-NamMinhNeural" Visibility="Collapsed"/>
+     <ComboBoxItem Content="Piper • vais1000 medium (trên máy)" Tag="piper-vi_VN-vais1000-medium"/>
     </ComboBox>
+    <TextBlock x:Name="LocalVoiceText" Text="Giọng Việt: Piper • vais1000 medium" VerticalAlignment="Center" Foreground="#455568"/>
+    <Button x:Name="ToggleVoiceButton" Content="Tắt giọng đọc" Click="ToggleVoice_Click" Margin="12,0,0,0" Padding="12,5"/>
    </WrapPanel>
-   <TextBlock x:Name="ReadingText" Text="Đọc bản dịch tắt." Foreground="#00695C" TextWrapping="Wrap" Margin="0,0,0,8"/>
+   <TextBlock x:Name="ReadingText" Text="Giọng Việt chạy trên máy bằng Piper." Foreground="#00695C" TextWrapping="Wrap" Margin="0,0,0,8"/>
    <TextBlock x:Name="PrivacyText" TextWrapping="Wrap" Foreground="#805300" Margin="0,0,0,8"/>
-   <TextBlock x:Name="StatusText" Text="Sẵn sàng — chọn chế độ rồi bấm Bắt đầu." FontWeight="SemiBold" TextWrapping="Wrap"/>
+   <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <TextBlock x:Name="StatusText" Text="Sẵn sàng — phát YouTube tiếng Anh rồi bấm Bắt đầu một lần cho cả phiên." FontWeight="SemiBold" TextWrapping="Wrap"/>
+   </ScrollViewer>
    <TextBlock x:Name="DeviceText" TextWrapping="Wrap" Foreground="#455568" Margin="0,5,0,8"/>
    <DockPanel>
     <TextBlock x:Name="LevelText" DockPanel.Dock="Right" Text="0%" Width="48" TextAlignment="Right"/>

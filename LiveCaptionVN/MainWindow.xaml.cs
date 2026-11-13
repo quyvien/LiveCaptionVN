@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly Stopwatch sessionClock = new();
     private readonly Func<int, CaptionSession> createSession;
     private readonly Func<IReadbackAudio> createReadbackAudio;
+    private readonly bool revealAzureOptions;
     private SpeechReadback? readback;
     private Action<string>? onReadingStatus;
     private long readingGeneration;
@@ -22,33 +23,64 @@ public partial class MainWindow : Window
     private long generation;
     private bool closing;
     private bool allowClose;
+    private bool stopRequested;
+    private bool preparingReading;
+    private readonly Queue<(CaptionUpdate Caption, string Voice, DateTimeOffset At)> earlySpeech = new();
 
-    public MainWindow() : this(mode => mode == 1 ? new MockSession() : new SystemAudioSession(mode == 2)) { }
+    public MainWindow() : this(mode => mode switch { 1 => new MockSession(), 3 => new LocalSession(), _ => new SystemAudioSession(mode == 2) }) { }
 
-    internal MainWindow(Func<int, CaptionSession> createSession, Func<IReadbackAudio>? createReadbackAudio = null)
+    internal MainWindow(Func<int, CaptionSession> createSession, Func<IReadbackAudio>? createReadbackAudio = null, bool revealAzureOptions = false)
     {
         this.createSession = createSession;
-        this.createReadbackAudio = createReadbackAudio ?? (() => new AzureReadbackAudio());
+        this.createReadbackAudio = createReadbackAudio ?? (() => session is LocalSession local ? new PiperReadbackAudio(local.Worker) : new AzureReadbackAudio(session?.SpeechSettings));
         InitializeComponent();
+        var arguments = Environment.GetCommandLineArgs();
+        this.revealAzureOptions = revealAzureOptions || arguments.Contains("--azure");
+        AzureModeItem.Visibility = this.revealAzureOptions ? Visibility.Visible : Visibility.Collapsed;
+        AzureModeItem.IsEnabled = this.revealAzureOptions;
+        HoaiMyItem.Visibility = NamMinhItem.Visibility = this.revealAzureOptions ? Visibility.Visible : Visibility.Collapsed;
+        if (arguments.Contains("--azure")) ModeBox.SelectedIndex = 2;
+        if (arguments.Contains("--mock")) { ModeBox.SelectedIndex = 1; ReadCheck.IsChecked = false; }
         HistoryList.ItemsSource = captions.History;
+        UpdateModeControls();
         uiReady = true;
         UpdatePrivacy();
     }
 
     private void Mode_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (IsInitialized) UpdatePrivacy();
+        if (uiReady) { UpdateModeControls(); UpdatePrivacy(); }
+    }
+
+    private void UpdateModeControls()
+    {
+        bool local = ModeBox.SelectedIndex == 3;
+        bool azure = ModeBox.SelectedIndex == 2 && revealAzureOptions;
+        VoiceBox.Visibility = azure ? Visibility.Visible : Visibility.Collapsed;
+        VoiceBox.IsEnabled = azure;
+        LocalVoiceText.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        ReadCheck.IsEnabled = ToggleVoiceButton.IsEnabled = local || azure;
+        if (!local && !azure) ReadCheck.IsChecked = false;
+        if (local) VoiceBox.SelectedIndex = 2;
+        else if (VoiceBox.SelectedIndex == 2) VoiceBox.SelectedIndex = 0;
+        ReadingText.Text = local ? "Piper sẽ đọc trên máy khi bấm Bắt đầu; không cần khóa API."
+            : azure ? "Giọng đọc dùng Azure TTS; cần SPEECH_KEY và SPEECH_REGION."
+            : ModeBox.SelectedIndex == 1 ? "Mô phỏng chỉ hiển thị phụ đề mẫu, không thu âm hoặc gọi dịch vụ."
+            : "Chỉ kiểm tra mức âm thanh hệ thống, không phát giọng đọc.";
     }
 
     private void UpdatePrivacy()
     {
         PrivacyText.Text = ModeBox.SelectedIndex switch
         {
+            3 => "Xử lý âm thanh và văn bản trên máy bằng Whisper.net, NLLB-200 và Piper. Không gửi tới Azure, không cần khóa API; không lưu âm thanh thu ra đĩa.",
             2 => "Khi bấm Bắt đầu, âm thanh hệ thống được gửi tới Azure Speech để dịch. Nguồn thu hiển thị bên dưới; app không lưu âm thanh ra đĩa.",
             0 => "Chỉ thu sau khi bấm Bắt đầu. Xử lý tại máy; không gửi lên mạng, không lưu âm thanh ra đĩa.",
             _ => "Câu mẫu để kiểm tra giao diện. Không thu âm. Khi bật đọc, văn bản tiếng Việt được gửi tới Azure TTS và cần khóa Azure."
         };
-        if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex != 1)
+        if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex == 3)
+            PrivacyText.Text += " Process loopback loại tiếng của app và tiến trình con trên mọi đầu ra.";
+        else if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex != 1)
             PrivacyText.Text += " Khi đọc, process loopback thu các đầu ra hệ thống và loại tiếng của app cùng tiến trình con. Văn bản tiếng Việt gửi tới Azure TTS.";
     }
 
@@ -71,20 +103,32 @@ public partial class MainWindow : Window
         try
         {
             if (session is not null || closing) return;
+            stopRequested = false;
+            preparingReading = ReadCheck.IsChecked == true;
+            earlySpeech.Clear();
             StartButton.IsEnabled = false; ModeBox.IsEnabled = false; StopButton.IsEnabled = true;
             int mode = ModeBox.SelectedIndex;
-            StatusText.Text = mode == 2 ? "Đang kết nối — Azure Speech…" : "Đang khởi động…";
+            StatusText.Text = mode == 2 ? "Đang kết nối — Azure Speech…" : mode == 3 ? "Đang nạp model trên máy…" : "Đang khởi động…";
             DeviceText.Text = "";
             activity.Reset(); sessionClock.Restart();
             captions.Reset(); RenderCaption();
             long id = ++generation;
             CaptionSession created = createSession(mode);
+            created.ReadbackRequested = ReadCheck.IsChecked == true;
             session = created;
             Action<CaptionUpdate> onCaption = value => OnUi(id, () =>
             {
                 bool newFinal = captions.Apply(value);
                 RenderCaption();
-                if (newFinal) readback?.Enqueue(value, SelectedVoice());
+                if (newFinal && ReadCheck.IsChecked == true && !stopRequested)
+                {
+                    if (readback is not null) readback.Enqueue(value, SelectedVoice());
+                    else if (preparingReading)
+                    {
+                        if (earlySpeech.Count >= 3) earlySpeech.Dequeue();
+                        earlySpeech.Enqueue((value, SelectedVoice(), DateTimeOffset.UtcNow));
+                    }
+                }
             });
             Action<double> onLevel = value => OnUi(id, () =>
             {
@@ -107,29 +151,32 @@ public partial class MainWindow : Window
                 created.Failed -= onFailure;
             };
             await Task.Run(created.StartAsync);
-            if (!closing && ReadCheck.IsChecked == true) await ConfigureReadingAsync();
+            if (!closing && !stopRequested && ReadCheck.IsChecked == true) await ConfigureReadingAsync();
             if (!closing) StatusText.Text = mode == 1 ? "Đang mô phỏng — phụ đề mẫu, không phải bản dịch từ video."
                 : created.IsConnecting ? "Đang kết nối — Azure Speech…" : "Đang nghe — chờ âm thanh từ video…";
         }
         catch (Exception ex)
         {
-            string message = ex is UserMessageException ? ex.Message : "Không thể khởi động. Kiểm tra thiết bị đầu ra, cấu hình Azure và kết nối mạng.";
+            string message = ex is UserMessageException ? ex.Message : "Không thể khởi động. Kiểm tra thiết bị đầu ra và cấu hình của chế độ đã chọn.";
             ++generation;
             try { await ReleaseSessionAsync(); } catch { }
-            StatusText.Text = $"Lỗi: {message}"; SetIdle();
+            StatusText.Text = stopRequested || closing ? "Đã dừng khởi động phiên." : $"Lỗi: {message}"; SetIdle();
         }
         finally { transition.Release(); }
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
     {
-        readback?.Cancel();
+        stopRequested = true;
+        session?.RequestStop();
+        CancelReading();
         await StopSessionAsync();
     }
 
     private async Task ReleaseSessionAsync()
     {
         var previous = session; session = null;
+        previous?.RequestStop();
         detachSession?.Invoke(); detachSession = null;
         try { await StopReadingAsync(); }
         finally { if (previous is not null) await Task.Run(previous.StopAsync); }
@@ -151,7 +198,8 @@ public partial class MainWindow : Window
             if (session is null || (expectedGeneration.HasValue && generation != expectedGeneration.Value)) return;
             ++generation;
             StopButton.IsEnabled = false;
-            readback?.Cancel();
+            stopRequested = true;
+            CancelReading();
             StatusText.Text = "Đang dừng và giải phóng tài nguyên…";
             try
             {
@@ -170,15 +218,29 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true; StartButton.IsEnabled = false;
-        readback?.Cancel();
+        session?.RequestStop();
+        CancelReading();
         await StopSessionAsync();
-        allowClose = true; Close();
+        allowClose = true;
+        // Stop may complete synchronously when startup failed. Close only after the
+        // current Closing event unwinds, otherwise WPF rejects recursive Close().
+        _ = Dispatcher.BeginInvoke(new Action(Close));
     }
 
     private string SelectedVoice() => (VoiceBox.SelectedItem as ComboBoxItem)?.Tag as string ?? AzureReadbackAudio.HoaiMy;
 
-    private async Task StopReadingAsync()
+    private void ToggleVoice_Click(object sender, RoutedEventArgs e) => ReadCheck.IsChecked = ReadCheck.IsChecked != true;
+
+    private void CancelReading()
     {
+        preparingReading = false;
+        earlySpeech.Clear();
+        readback?.Cancel();
+    }
+
+    private async Task StopReadingAsync(bool keepEarlySpeech = false)
+    {
+        if (!keepEarlySpeech) { preparingReading = false; earlySpeech.Clear(); }
         ++readingGeneration;
         var previous = readback; readback = null;
         if (previous is not null)
@@ -193,8 +255,12 @@ public partial class MainWindow : Window
 
     private async Task ConfigureReadingAsync()
     {
-        await StopReadingAsync();
-        if (ReadCheck.IsChecked != true || session is null || closing) return;
+        await StopReadingAsync(keepEarlySpeech: true);
+        if (ReadCheck.IsChecked != true || session is null || closing || stopRequested)
+        {
+            preparingReading = false; earlySpeech.Clear(); return;
+        }
+        preparingReading = true;
         try
         {
             // Validate Azure before changing capture. Merely checking the box while idle
@@ -203,32 +269,35 @@ public partial class MainWindow : Window
             ReadingText.Text = "Đang thiết lập đọc bản dịch an toàn…";
             string? unavailable = await Task.Run(session.PrepareReadingAsync);
             if (unavailable is not null) { ReadingText.Text = unavailable; return; }
-            if (ReadCheck.IsChecked != true || closing) return;
+            if (ReadCheck.IsChecked != true || closing || stopRequested) return;
             long epoch = ++readingGeneration;
             long id = generation;
             readback = new SpeechReadback(output);
             onReadingStatus = text => OnUi(id, () => { if (epoch == readingGeneration) ReadingText.Text = text; });
             readback.Status += onReadingStatus;
             readback.Start();
+            while (earlySpeech.TryDequeue(out var early)) readback.Enqueue(early.Caption, early.Voice, early.At);
             ReadingText.Text = "Đọc bản dịch bật — chờ câu mới đã chốt. Không đọc lại lịch sử.";
         }
         catch (Exception ex)
         {
             ReadingText.Text = "Đọc tự động không khả dụng: " + (ex is UserMessageException ? ex.Message : "Không thể thiết lập giọng đọc; phụ đề tiếp tục.");
         }
+        finally { preparingReading = false; earlySpeech.Clear(); }
     }
 
     private async void ReadSettings_Changed(object sender, RoutedEventArgs e)
     {
         if (!uiReady) return;
+        ToggleVoiceButton.Content = ReadCheck.IsChecked == true ? "Tắt giọng đọc" : "Bật giọng đọc";
         // Cancel immediately; do not wait for an in-progress capture transition.
-        readback?.Cancel();
+        CancelReading();
         await transition.WaitAsync();
         try
         {
             UpdatePrivacy();
             if (session is not null) await ConfigureReadingAsync();
-            else ReadingText.Text = ReadCheck.IsChecked == true ? "Sẽ đọc câu mới đã chốt sau khi Bắt đầu; cần Azure TTS." : "Đọc bản dịch tắt.";
+            else ReadingText.Text = ReadCheck.IsChecked == true ? (ModeBox.SelectedIndex == 3 ? "Sẽ đọc bằng Piper trên máy sau khi Bắt đầu; không cần khóa API." : "Sẽ đọc câu mới đã chốt sau khi Bắt đầu; cần Azure TTS.") : "Đọc bản dịch tắt.";
         }
         finally { transition.Release(); }
     }
