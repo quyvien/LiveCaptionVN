@@ -89,6 +89,7 @@ internal sealed class FakeReadbackAudio : IReadbackAudio
     private readonly Channel<bool> releases = Channel.CreateUnbounded<bool>();
     public Func<CancellationToken, Task>? OnSynthesize { get; init; }
     public bool ThrowOnSynthesis { get; set; }
+    public Exception? SynthesisFailure { get; init; }
     public bool PlayCanceled { get; private set; }
     public bool SynthesisCanceled { get; private set; }
     public int Active;
@@ -97,6 +98,7 @@ internal sealed class FakeReadbackAudio : IReadbackAudio
     public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
     {
         Synthesized.Enqueue(text); Voices.Enqueue(voice);
+        if (SynthesisFailure is not null) throw SynthesisFailure;
         if (ThrowOnSynthesis) throw new Exception("simulated TTS error");
         try { if (OnSynthesize is not null) await OnSynthesize(token); }
         catch (OperationCanceledException) { SynthesisCanceled = true; throw; }

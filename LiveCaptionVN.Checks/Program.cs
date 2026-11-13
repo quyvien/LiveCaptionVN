@@ -4,6 +4,12 @@ using System.Collections.Concurrent;
 using LiveCaptionVN;
 using NAudio.Wave;
 
+if (args.Length >= 2 && args[0] == "--local-smoke")
+{
+    await LocalSmoke.RunAsync(args[1], args.Contains("--play"));
+    return;
+}
+
 if (args.Contains("--probe-isolation"))
 {
     if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
@@ -165,5 +171,7 @@ using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(liv
     Check(LoopbackAudio.Peak(output) == 0, "Synthetic signal stops -> meter returns to silence");
 }
 await ReadbackChecks.RunAsync(Check);
+await ConfigurationChecks.RunAsync(Check);
+await LocalChecks.RunAsync(Check);
 int uiChecks = UiSmoke.Run();
 Console.WriteLine($"All {passed} core checks and {uiChecks} WPF checks passed. Synthetic audio only; no WASAPI capture or Azure request performed.");

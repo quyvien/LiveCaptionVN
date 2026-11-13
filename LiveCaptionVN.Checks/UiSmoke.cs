@@ -43,7 +43,14 @@ internal static class UiSmoke
                             await Task.Delay(20);
                         }
                     }
-                    Assert(window.Title == "LiveCaptionVN" && mode.SelectedIndex == 1 && start.IsEnabled && !stop.IsEnabled, "Window initializes with mock selected and stopped");
+                    Assert(window.Title == "LiveCaptionVN" && mode.SelectedIndex == 3 && start.IsEnabled && !stop.IsEnabled, "Window defaults to local dubbing without starting capture");
+                    Assert(Control<CheckBox>("ReadCheck").IsChecked == true && (Control<ComboBox>("VoiceBox").SelectedItem as ComboBoxItem)?.Tag as string == "piper-vi_VN-vais1000-medium", "Local mode defaults to Piper and requires no Azure key");
+                    Assert(Control<ComboBoxItem>("AzureModeItem").Visibility == Visibility.Collapsed && !Control<ComboBoxItem>("AzureModeItem").IsEnabled,
+                        "Unconfigured Azure option is hidden and disabled in normal UI");
+                    Assert(Control<ComboBox>("VoiceBox").Visibility == Visibility.Collapsed && Control<TextBlock>("LocalVoiceText").Visibility == Visibility.Visible,
+                        "Local UI shows Piper without unavailable Azure voice selector");
+                    mode.SelectedIndex = 1;
+                    Control<CheckBox>("ReadCheck").IsChecked = false;
                     start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => status.Text.StartsWith("Đang mô phỏng"));
                     Assert(!start.IsEnabled && stop.IsEnabled && !mode.IsEnabled, "Running mock locks mode and enables Stop");
@@ -141,19 +148,20 @@ internal static class UiSmoke
                     window = new MainWindow(_ => speechSession, () =>
                     {
                         var output = new FakeReadbackAudio(); speechOutputs.Add(output); return output;
-                    });
+                    }, revealAzureOptions: true);
                     window.Show();
                     start = Control<Button>("StartButton"); stop = Control<Button>("StopButton");
                     status = Control<TextBlock>("StatusText"); history = Control<ListBox>("HistoryList");
                     var reading = Control<CheckBox>("ReadCheck");
                     var voice = Control<ComboBox>("VoiceBox");
                     var speechStatus = Control<TextBlock>("ReadingText");
-                    Assert(reading.IsChecked == false && speechOutputs.Count == 0, "Read translation is off by default without initializing TTS");
-                    reading.IsChecked = true;
-                    Assert(speechOutputs.Count == 0, "Checking Read while idle opens neither capture nor TTS");
+                    Control<ComboBox>("ModeBox").SelectedIndex = 2; // Retain Azure voice coverage.
+                    Assert(Control<ComboBoxItem>("AzureModeItem").Visibility == Visibility.Visible && voice.Visibility == Visibility.Visible,
+                        "Explicit Azure opt-in keeps retained backend and voice UI available");
+                    Assert(reading.IsChecked == true && speechOutputs.Count == 0, "Dubbing defaults on but does not initialize TTS before Start");
                     start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => speechStatus.Text.StartsWith("Đọc bản dịch bật"));
-                    Assert(speechSession.PrepareCount == 1, "Reading requires successful capture isolation before enabling TTS worker");
+                    Assert(speechSession.StartCount == 1 && speechSession.ReadbackRequested && speechSession.PrepareCount == 1, "One Start requests isolated capture and automatically enables the TTS worker");
                     speechSession.SendCaption(new("tts-a", "En", "Tạm", false));
                     await Task.Delay(100);
                     Assert(speechOutputs[0].Synthesized.IsEmpty && history.Items.Count == 0, "Partial caption cannot trigger TTS from WPF");
@@ -161,9 +169,11 @@ internal static class UiSmoke
                     speechSession.SendCaption(new("tts-a", "En", "Một", true));
                     speechSession.SendCaption(new("tts-b", "En", "Hai", true));
                     await Until(() => speechOutputs[0].Played.Count == 1 && history.Items.Count == 2);
-                    reading.IsChecked = false;
+                    Assert(speechOutputs[0].Voices.Single() == AzureReadbackAudio.HoaiMy, "One-click dubbing reads first finalized caption using Hoai My");
+                    Control<Button>("ToggleVoiceButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => speechOutputs[0].PlayCanceled);
                     Assert(speechOutputs[0].Synthesized.Count == 1 && history.Items.Count == 2, "Disabling reading cancels audio and pending speech while retaining history");
+                    Assert(reading.IsChecked == false && Control<Button>("ToggleVoiceButton").Content.ToString() == "Bật giọng đọc" && speechSession.StopCount == 0, "Mute button switches to subtitles only without stopping recognition");
                     speechSession.SendCaption(new("tts-c", "En", "Ba", true));
                     await Until(() => history.Items.Count == 3);
                     Assert(speechOutputs[0].Played.Count == 1, "Captions keep updating after reading is disabled");
@@ -207,6 +217,37 @@ internal static class UiSmoke
                     await Until(() => closeOutput.Played.Count == 1);
                     window.Close(); await Until(() => !window.IsVisible);
                     Assert(closeOutput.PlayCanceled && speechSession.StopCount == 2, "Closing window cancels active reading before releasing capture");
+
+                    var earlySession = new FakeSession { StartupFinal = new("early", "First English sentence", "Câu đầu tiên", true) };
+                    var earlyOutput = new FakeReadbackAudio();
+                    window = new MainWindow(_ => earlySession, () => earlyOutput);
+                    window.Show();
+                    Control<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => earlyOutput.Played.Count == 1);
+                    Assert(earlyOutput.Played.Single() == "Câu đầu tiên" && Control<ListBox>("HistoryList").Items.Count == 1,
+                        "Final arriving during startup is retained and spoken after isolation is ready");
+                    window.Close(); await Until(() => !window.IsVisible);
+
+                    // A real TTS backend may be constructed from the same validated snapshot
+                    // even if process environment changes later. No caption is emitted here,
+                    // therefore this never requests synthesis or opens a playback device.
+                    var sharedSettings = AzureSpeechSettings.Load(name => name == "SPEECH_KEY" ? "test-only-shared-snapshot" : "southeastasia");
+                    var sharedSession = new FakeSession { ProvidedSpeechSettings = sharedSettings };
+                    window = new MainWindow(_ => sharedSession);
+                    window.Show();
+                    Control<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => Control<TextBlock>("ReadingText").Text.StartsWith("Đọc bản dịch bật"));
+                    Assert(sharedSession.PrepareCount == 1, "WPF TTS uses session snapshot instead of rereading absent process variables");
+                    window.Close(); await Until(() => !window.IsVisible);
+
+                    window = new MainWindow(_ => new LocalSession(new LocalModels(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LiveCaptionVN-no-models-" + Guid.NewGuid().ToString("N")))));
+                    window.Show();
+                    Control<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => Control<TextBlock>("StatusText").Text.StartsWith("Lỗi:"));
+                    Assert(Control<TextBlock>("StatusText").Text.Contains("ggml-base.en.bin") && !Control<TextBlock>("StatusText").Text.Contains("SPEECH_KEY") && Control<Button>("StartButton").IsEnabled,
+                        "Local missing-model error is recoverable without Azure credentials");
+                    window.Close(); await Until(() => !window.IsVisible);
+                    Assert(!window.IsVisible, "Closing after failed startup does not recursively close WPF window");
                 }
                 catch (Exception ex) { failure = ex; }
                 finally
@@ -229,12 +270,15 @@ internal static class UiSmoke
 
 internal sealed class FakeSession : CaptionSession
 {
+    public AzureSpeechSettings? ProvidedSpeechSettings { get; init; }
+    public override AzureSpeechSettings? SpeechSettings => ProvidedSpeechSettings;
     public string? ReadingUnavailable { get; set; }
     public int PrepareCount { get; private set; }
     public override Task<string?> PrepareReadingAsync() { PrepareCount++; return Task.FromResult(ReadingUnavailable); }
     public int StartCount { get; private set; }
     public int StopCount { get; private set; }
-    public override async Task StartAsync() { StartCount++; await Task.Delay(100); }
+    public CaptionUpdate? StartupFinal { get; init; }
+    public override async Task StartAsync() { StartCount++; if (StartupFinal is not null) Emit(StartupFinal); await Task.Delay(100); }
     public override async Task StopAsync() { StopCount++; await Task.Delay(50); }
     public void SendLevel(double peak) => Meter(peak);
     public void SendCaption(CaptionUpdate update) => Emit(update);
