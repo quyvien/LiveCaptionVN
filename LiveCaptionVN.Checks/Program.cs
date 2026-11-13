@@ -4,6 +4,30 @@ using System.Collections.Concurrent;
 using LiveCaptionVN;
 using NAudio.Wave;
 
+if (args.Contains("--probe-isolation"))
+{
+    if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+    {
+        Console.WriteLine("UNAVAILABLE: Windows build 20348 or later is required.");
+        Environment.ExitCode = 1; return;
+    }
+    // Activation only: never call StartRecording, emit sound, or contact Azure.
+    try
+    {
+        var activation = new WasapiRecorderBuilder()
+            .WithProcessLoopback((uint)Environment.ProcessId, NAudio.CoreAudioApi.ProcessLoopbackMode.ExcludeTargetProcessTree)
+            .WithFormat(new WaveFormat(48000, 16, 2)).BuildAsync();
+        await using var recorder = await activation.WaitAsync(TimeSpan.FromSeconds(10));
+        Console.WriteLine("PASS: Windows activated process loopback excluding this process tree. Capture was NOT started. Actual video/TTS exclusion remains unverified.");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"UNAVAILABLE: process loopback activation failed (0x{ex.HResult:X8}). No capture or playback was started.");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 int passed = 0;
 void Check(bool condition, string name)
 {
@@ -140,5 +164,6 @@ using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(liv
     for (int i = 0; i < 15; i++) converter.Read(output);
     Check(LoopbackAudio.Peak(output) == 0, "Synthetic signal stops -> meter returns to silence");
 }
-UiSmoke.Run();
-Console.WriteLine($"All {passed} core checks and WPF UI smoke checks passed. Synthetic audio only; no WASAPI capture or Azure request performed.");
+await ReadbackChecks.RunAsync(Check);
+int uiChecks = UiSmoke.Run();
+Console.WriteLine($"All {passed} core checks and {uiChecks} WPF checks passed. Synthetic audio only; no WASAPI capture or Azure request performed.");

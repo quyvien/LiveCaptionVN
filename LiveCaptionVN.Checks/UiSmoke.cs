@@ -4,9 +4,10 @@ using LiveCaptionVN;
 
 internal static class UiSmoke
 {
-    public static void Run()
+    public static int Run()
     {
         Exception? failure = null;
+        int checks = 0;
         var thread = new Thread(() =>
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -31,6 +32,7 @@ internal static class UiSmoke
                     {
                         if (!value) throw new Exception("WPF FAIL: " + message);
                         Console.WriteLine("PASS WPF: " + message);
+                        checks++;
                     }
                     async Task Until(Func<bool> condition)
                     {
@@ -67,6 +69,9 @@ internal static class UiSmoke
                     mode.SelectedIndex = 1;
                     start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => status.Text.StartsWith("Đang mô phỏng"));
+                    Control<CheckBox>("ReadCheck").IsChecked = true;
+                    await Until(() => Control<TextBlock>("ReadingText").Text.Contains("SPEECH_KEY"));
+                    Assert(stop.IsEnabled && status.Text.StartsWith("Đang mô phỏng"), "Missing TTS config reports reading unavailable while mock captions keep running");
                     window.Close();
                     await Until(() => !window.IsVisible);
                     Assert(!window.IsVisible, "Closing active mock releases session without hang");
@@ -130,6 +135,78 @@ internal static class UiSmoke
                     window.Close();
                     await Until(() => !window.IsVisible);
                     Assert(fakes[3].StopCount == 1, "Window close releases active fake capture/cloud session");
+
+                    var speechOutputs = new List<FakeReadbackAudio>();
+                    var speechSession = new FakeSession();
+                    window = new MainWindow(_ => speechSession, () =>
+                    {
+                        var output = new FakeReadbackAudio(); speechOutputs.Add(output); return output;
+                    });
+                    window.Show();
+                    start = Control<Button>("StartButton"); stop = Control<Button>("StopButton");
+                    status = Control<TextBlock>("StatusText"); history = Control<ListBox>("HistoryList");
+                    var reading = Control<CheckBox>("ReadCheck");
+                    var voice = Control<ComboBox>("VoiceBox");
+                    var speechStatus = Control<TextBlock>("ReadingText");
+                    Assert(reading.IsChecked == false && speechOutputs.Count == 0, "Read translation is off by default without initializing TTS");
+                    reading.IsChecked = true;
+                    Assert(speechOutputs.Count == 0, "Checking Read while idle opens neither capture nor TTS");
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => speechStatus.Text.StartsWith("Đọc bản dịch bật"));
+                    Assert(speechSession.PrepareCount == 1, "Reading requires successful capture isolation before enabling TTS worker");
+                    speechSession.SendCaption(new("tts-a", "En", "Tạm", false));
+                    await Task.Delay(100);
+                    Assert(speechOutputs[0].Synthesized.IsEmpty && history.Items.Count == 0, "Partial caption cannot trigger TTS from WPF");
+                    speechSession.SendCaption(new("tts-a", "En", "Một", true));
+                    speechSession.SendCaption(new("tts-a", "En", "Một", true));
+                    speechSession.SendCaption(new("tts-b", "En", "Hai", true));
+                    await Until(() => speechOutputs[0].Played.Count == 1 && history.Items.Count == 2);
+                    reading.IsChecked = false;
+                    await Until(() => speechOutputs[0].PlayCanceled);
+                    Assert(speechOutputs[0].Synthesized.Count == 1 && history.Items.Count == 2, "Disabling reading cancels audio and pending speech while retaining history");
+                    speechSession.SendCaption(new("tts-c", "En", "Ba", true));
+                    await Until(() => history.Items.Count == 3);
+                    Assert(speechOutputs[0].Played.Count == 1, "Captions keep updating after reading is disabled");
+                    reading.IsChecked = true;
+                    await Until(() => speechOutputs.Count == 2 && speechStatus.Text.StartsWith("Đọc bản dịch bật"));
+                    voice.SelectedIndex = 1;
+                    await Until(() => speechOutputs.Count == 3 && speechStatus.Text.StartsWith("Đọc bản dịch bật"));
+                    speechSession.SendCaption(new("tts-d", "En", "Bốn", true));
+                    await Until(() => speechOutputs[2].Played.Count == 1);
+                    Assert(speechOutputs[2].Voices.Single() == AzureReadbackAudio.NamMinh, "Voice selector configures Nam Minh for new finalized caption");
+                    speechOutputs[2].ThrowOnSynthesis = true;
+                    speechSession.SendCaption(new("tts-e", "En", "Năm", true));
+                    speechOutputs[2].Release();
+                    await Until(() => speechStatus.Text.StartsWith("Lỗi đọc"));
+                    speechSession.SendCaption(new("tts-f", "En", "Sáu", true));
+                    await Until(() => history.Items.Count == 6);
+                    Assert(stop.IsEnabled && !status.Text.StartsWith("Lỗi"), "TTS error leaves running subtitle session and history functional");
+                    reading.IsChecked = false;
+                    await Until(() => speechStatus.Text.Contains("đã dừng"));
+                    speechSession.ReadingUnavailable = "Không thiết lập được process loopback — giữ phụ đề.";
+                    reading.IsChecked = true;
+                    await Until(() => speechStatus.Text.Contains("Không thiết lập"));
+                    speechSession.SendCaption(new("tts-g", "En", "Bảy", true));
+                    await Until(() => history.Items.Count == 7);
+                    Assert(speechOutputs.Last().Synthesized.IsEmpty && stop.IsEnabled, "Isolation failure prevents speech but keeps caption session running");
+                    reading.IsChecked = false;
+                    await Until(() => speechStatus.Text.Contains("đã dừng"));
+                    speechSession.ReadingUnavailable = null;
+                    reading.IsChecked = true;
+                    await Until(() => speechStatus.Text.StartsWith("Đọc bản dịch bật"));
+                    var stopOutput = speechOutputs.Last();
+                    speechSession.SendCaption(new("tts-stop", "En", "Dừng", true));
+                    await Until(() => stopOutput.Played.Count == 1);
+                    stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => start.IsEnabled);
+                    Assert(stopOutput.PlayCanceled && speechSession.StopCount == 1, "Stop button cancels active reading and subtitle session together");
+                    start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => speechStatus.Text.StartsWith("Đọc bản dịch bật"));
+                    var closeOutput = speechOutputs.Last();
+                    speechSession.SendCaption(new("tts-close", "En", "Đóng", true));
+                    await Until(() => closeOutput.Played.Count == 1);
+                    window.Close(); await Until(() => !window.IsVisible);
+                    Assert(closeOutput.PlayCanceled && speechSession.StopCount == 2, "Closing window cancels active reading before releasing capture");
                 }
                 catch (Exception ex) { failure = ex; }
                 finally
@@ -146,11 +223,15 @@ internal static class UiSmoke
         thread.Start();
         if (!thread.Join(TimeSpan.FromSeconds(35))) throw new TimeoutException("WPF smoke test timed out");
         if (failure is not null) throw new Exception("WPF smoke test failed", failure);
+        return checks;
     }
 }
 
 internal sealed class FakeSession : CaptionSession
 {
+    public string? ReadingUnavailable { get; set; }
+    public int PrepareCount { get; private set; }
+    public override Task<string?> PrepareReadingAsync() { PrepareCount++; return Task.FromResult(ReadingUnavailable); }
     public int StartCount { get; private set; }
     public int StopCount { get; private set; }
     public override async Task StartAsync() { StartCount++; await Task.Delay(100); }
