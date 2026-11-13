@@ -8,7 +8,8 @@ public sealed class LoopbackAudio
 {
     private MMDeviceEnumerator? enumerator;
     private MMDevice? device;
-    private WasapiLoopbackCapture? capture;
+    private WasapiRecorder? capture;
+    public bool ExcludesOwnProcess { get; private set; }
     private BufferedWaveProvider? buffer;
     private CancellationTokenSource? cancellation;
     private Task? pump;
@@ -17,29 +18,51 @@ public sealed class LoopbackAudio
     public event Action<byte[]>? Pcm;
     public event Action<string>? Failed;
 
-    public string Start()
+    public async Task<string> StartAsync(bool excludeOwnProcess = false)
     {
         if (capture is not null) throw new UserMessageException("Phiên thu âm đang chạy.");
         stopping = false;
         enumerator = new MMDeviceEnumerator();
         device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-        capture = new WasapiLoopbackCapture(device);
-        buffer = new BufferedWaveProvider(capture.WaveFormat)
+        if (excludeOwnProcess)
         {
-            BufferDuration = TimeSpan.FromSeconds(2), ReadFully = true, DiscardOnBufferOverflow = false
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+                throw new UserMessageException("Windows hiện tại chưa hỗ trợ process loopback (cần build 20348 trở lên).");
+            var activation = new WasapiRecorderBuilder()
+                .WithProcessLoopback((uint)Environment.ProcessId, ProcessLoopbackMode.ExcludeTargetProcessTree)
+                .WithFormat(new WaveFormat(48000, 16, 2)).BuildAsync();
+            try { capture = await activation.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                _ = DisposeLateActivationAsync(activation);
+                throw new UserMessageException("Windows không phản hồi khi thiết lập process loopback trong 10 giây.");
+            }
+        }
+        else capture = new WasapiRecorderBuilder().WithDevice(device).WithLoopbackCapture().Build();
+        buffer = new BufferedWaveProvider(capture.WaveFormat, TimeSpan.FromSeconds(2))
+        {
+            ReadFully = true, DiscardOnBufferOverflow = false
         };
         capture.DataAvailable += OnDataAvailable;
         capture.RecordingStopped += OnRecordingStopped;
         cancellation = new CancellationTokenSource();
         capture.StartRecording();
+        ExcludesOwnProcess = excludeOwnProcess;
         pump = PumpAsync(cancellation.Token);
-        return $"{device.FriendlyName} • {capture.WaveFormat.SampleRate} Hz / {capture.WaveFormat.BitsPerSample}-bit / {capture.WaveFormat.Channels} kênh";
+        string source = excludeOwnProcess ? "Process loopback • mọi đầu ra • loại LiveCaptionVN và tiến trình con" : device.FriendlyName;
+        return $"{source} • {capture.WaveFormat.SampleRate} Hz / {capture.WaveFormat.BitsPerSample}-bit / {capture.WaveFormat.Channels} kênh";
     }
 
-    private void OnDataAvailable(object? sender, WaveInEventArgs e)
+    private static async Task DisposeLateActivationAsync(Task<WasapiRecorder> activation)
+    {
+        try { await using var unused = await activation.ConfigureAwait(false); }
+        catch { /* The caller has already fallen back without enabling playback. */ }
+    }
+
+    private void OnDataAvailable(ReadOnlySpan<byte> bytes, AudioClientBufferFlags flags, long devicePosition, long qpcPosition)
     {
         if (stopping) return;
-        try { buffer!.AddSamples(e.Buffer, 0, e.BytesRecorded); }
+        try { buffer!.AddSamples(bytes); }
         catch { Failed?.Invoke("Bộ đệm âm thanh bị quá tải. Dừng các tác vụ nặng rồi Bắt đầu lại."); }
     }
 
@@ -64,7 +87,7 @@ public sealed class LoopbackAudio
             double peak = 0;
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                int count = resampler.Read(output, 0, output.Length);
+                int count = resampler.Read(output);
                 if (count != output.Length) throw new InvalidOperationException("Unexpected audio stream end.");
                 peak = Math.Max(peak, Peak(output));
                 if (++ticks % 5 == 0)
@@ -101,7 +124,7 @@ public sealed class LoopbackAudio
                 finally
                 {
                     // Dispose joins NAudio's capture thread; this runs off the UI thread.
-                    capture.Dispose(); capture = null;
+                    await capture.DisposeAsync().ConfigureAwait(false); capture = null;
                 }
             }
         }
@@ -112,6 +135,7 @@ public sealed class LoopbackAudio
             device?.Dispose(); device = null;
             enumerator?.Dispose(); enumerator = null;
             buffer = null; pump = null;
+            ExcludesOwnProcess = false;
         }
     }
 }
@@ -121,9 +145,9 @@ public sealed class LoopbackAudio
 public sealed class RealtimeWaveProvider(IWaveProvider source) : IWaveProvider
 {
     public WaveFormat WaveFormat => source.WaveFormat;
-    public int Read(byte[] bytes, int offset, int count)
+    public int Read(Span<byte> bytes)
     {
         int frames = Math.Max(1, WaveFormat.SampleRate / 50);
-        return source.Read(bytes, offset, Math.Min(count, frames * WaveFormat.BlockAlign));
+        return source.Read(bytes[..Math.Min(bytes.Length, frames * WaveFormat.BlockAlign)]);
     }
 }

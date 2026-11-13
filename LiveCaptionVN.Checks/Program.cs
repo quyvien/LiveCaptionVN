@@ -114,7 +114,7 @@ foreach (var sourceFormat in new[] { WaveFormat.CreateIeeeFloatWaveFormat(48000,
     using var output = new MemoryStream();
     var chunk = new byte[640];
     int read;
-    while ((read = resampler.Read(chunk, 0, chunk.Length)) > 0) output.Write(chunk, 0, read);
+    while ((read = resampler.Read(chunk)) > 0) output.Write(chunk, 0, read);
     byte[] result = output.ToArray();
     Check(Math.Abs(result.Length - 32000) < 200 && result.Length % 2 == 0,
         $"{sourceFormat}: 1 second -> ~32000 bytes PCM16 mono 16kHz ({result.Length})");
@@ -129,15 +129,15 @@ var live = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(48000, 
 using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(live), new WaveFormat(16000, 16, 1)))
 {
     var output = new byte[640];
-    for (int i = 0; i < 10; i++) converter.Read(output, 0, output.Length);
+    for (int i = 0; i < 10; i++) converter.Read(output);
     Check(LoopbackAudio.Peak(output) == 0, "No incoming packets -> continuous digital silence");
     var tone = new byte[48000 / 5 * 8];
     for (int i = 0; i < tone.Length; i += 4) BitConverter.GetBytes(0.25f).CopyTo(tone, i);
-    live.AddSamples(tone, 0, tone.Length);
-    converter.Read(output, 0, output.Length);
-    converter.Read(output, 0, output.Length);
+    live.AddSamples(tone);
+    converter.Read(output);
+    converter.Read(output);
     Check(LoopbackAudio.Peak(output) > 0.2, "Live signal appears within 40ms, no one-second read-ahead");
-    for (int i = 0; i < 15; i++) converter.Read(output, 0, output.Length);
+    for (int i = 0; i < 15; i++) converter.Read(output);
     Check(LoopbackAudio.Peak(output) == 0, "Synthetic signal stops -> meter returns to silence");
 }
 UiSmoke.Run();

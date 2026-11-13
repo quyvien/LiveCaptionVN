@@ -3,6 +3,7 @@
 public abstract class CaptionSession
 {
     public virtual bool IsConnecting => false;
+    public virtual Task<string?> PrepareReadingAsync() => Task.FromResult<string?>("Phiên này không hỗ trợ loại tiếng đọc khỏi nguồn thu.");
     public event Action<CaptionUpdate>? Caption;
     public event Action<double>? Level;
     public event Action<string>? Info;
@@ -17,13 +18,14 @@ public abstract class CaptionSession
 
 public sealed class MockSession : CaptionSession
 {
+    public override Task<string?> PrepareReadingAsync() => Task.FromResult<string?>(null); // No capture in mock mode.
     private CancellationTokenSource? cancellation;
     private Task? worker;
     public override Task StartAsync()
     {
         if (cancellation is not null) throw new UserMessageException("Phiên mô phỏng đang chạy.");
         cancellation = new CancellationTokenSource();
-        Describe("Mô phỏng • không thu âm • không gửi dữ liệu ra mạng");
+        Describe("Mô phỏng • không thu âm • nếu bật đọc, văn bản Việt được gửi tới Azure TTS");
         worker = RunAsync(cancellation.Token);
         return Task.CompletedTask;
     }
@@ -88,12 +90,46 @@ public sealed class SystemAudioSession(bool useAzure) : CaptionSession
             await azure.StartAsync().ConfigureAwait(false);
         }
         if (Volatile.Read(ref failed) != 0) throw new UserMessageException("Azure không mở được phiên. Kiểm tra cấu hình và kết nối.");
+        await StartAudioAsync(false).ConfigureAwait(false);
+    }
+
+    private async Task StartAudioAsync(bool excludeOwnProcess)
+    {
         audio = new LoopbackAudio();
         audio.Level += Meter;
         audio.Failed += ReportFailure;
         audio.Pcm += WritePcm;
-        string device = audio.Start();
+        string device = await audio.StartAsync(excludeOwnProcess).ConfigureAwait(false);
         Describe($"{device} → PCM 16-bit • mono • 16 kHz" + (useAzure ? " • đang gửi âm thanh tới Azure" : " • chỉ kiểm tra tại máy"));
+    }
+
+    public override async Task<string?> PrepareReadingAsync()
+    {
+        if (audio?.ExcludesOwnProcess == true) return null;
+        if (stopping || audio is null) return "Phiên thu âm đã dừng.";
+        try
+        {
+            await StopAudioAsync().ConfigureAwait(false);
+            await StartAudioAsync(true).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            await StopAudioAsync().ConfigureAwait(false);
+            string reason = ex is UserMessageException ? ex.Message : $"Windows không thiết lập được process loopback (0x{ex.HResult:X8}).";
+            try { await StartAudioAsync(false).ConfigureAwait(false); }
+            catch { ReportFailure("Không thể khôi phục nguồn thu âm thanh. Kiểm tra thiết bị rồi Bắt đầu lại."); }
+            return "Đọc tự động không khả dụng: " + reason + " Tiếp tục hiển thị phụ đề, không phát giọng đọc.";
+        }
+    }
+
+    private async Task StopAudioAsync()
+    {
+        if (audio is null) return;
+        audio.Level -= Meter;
+        audio.Failed -= ReportFailure;
+        try { await audio.StopAsync().ConfigureAwait(false); }
+        finally { audio.Pcm -= WritePcm; audio = null; }
     }
 
     private void WritePcm(byte[] bytes) => azure?.Write(bytes);
@@ -103,14 +139,7 @@ public sealed class SystemAudioSession(bool useAzure) : CaptionSession
         stopping = true;
         try
         {
-            if (audio is not null)
-            {
-                audio.Level -= Meter;
-                audio.Failed -= ReportFailure;
-                // Keep the PCM consumer attached until its producer has stopped.
-                try { await audio.StopAsync().ConfigureAwait(false); }
-                finally { audio.Pcm -= WritePcm; audio = null; }
-            }
+            await StopAudioAsync().ConfigureAwait(false);
         }
         finally
         {
