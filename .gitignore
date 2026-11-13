@@ -3,3 +3,7 @@
 .vs/
 .env
 *.user
+.local-runtime/
+models/
+artifacts/
+**/__pycache__/
