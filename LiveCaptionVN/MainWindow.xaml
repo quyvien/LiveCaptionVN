@@ -1,4 +1,4 @@
-﻿<Window x:Class="LiveCaptionVN.MainWindow"
+<Window x:Class="LiveCaptionVN.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="LiveCaptionVN" Width="920" Height="780" MinWidth="680" MinHeight="600"
@@ -17,6 +17,8 @@
    <TextBlock Text="Lồng tiếng Việt trực tiếp khi xem YouTube • phụ đề Anh–Việt" Margin="0,4,0,18" Foreground="#455568" TextWrapping="Wrap"/>
   </StackPanel>
   <WrapPanel Grid.Row="1">
+   <Button Content="Phụ đề nổi" Click="Overlay_Click" Margin="0,0,10,10"/>
+   <Button Content="Xem video + SRT / YouTube" Click="Video_Click" Margin="0,0,10,10"/>
    <ComboBox x:Name="ModeBox" SelectedIndex="3" Width="260" Margin="0,0,14,10" Padding="8" SelectionChanged="Mode_Changed">
     <ComboBoxItem Content="Kiểm tra âm thanh hệ thống"/>
     <ComboBoxItem Content="Mô phỏng phụ đề (không thu âm)"/>
@@ -62,6 +64,7 @@
   <ListBox Grid.Row="5" x:Name="HistoryList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
    <ListBox.ItemTemplate>
     <DataTemplate><StackPanel Margin="8,7">
+     <TextBlock Text="{Binding Reading}" Foreground="#805300" FontSize="12"/>
      <TextBlock Text="{Binding Time}" FontSize="11" Foreground="#526477"/>
      <TextBlock Text="{Binding English}" TextWrapping="Wrap" Margin="0,3,0,3"/>
      <TextBlock Text="{Binding Vietnamese}" TextWrapping="Wrap" Foreground="#00695C"/>

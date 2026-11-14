@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
+
+const sent = [];
+const video = { currentTime: 12.5, playbackRate: 1, readyState: 4, textTracks: [] };
+let timer, watch, enabled = false, available = true, rows = [];
+const line = text => ({ innerText: text, getClientRects: () => [1], querySelectorAll: () => [] });
+const location = { href: 'https://www.youtube.com/watch?v=video123' };
+let now = 0;
+const context = vm.createContext({ URL, location, performance: { now: () => now }, getComputedStyle: () => ({ visibility: 'visible' }),
+  setInterval: callback => { timer = callback; },
+  document: {
+    addEventListener() {},
+    querySelector: selector => selector === '.ytp-subtitles-button' ? {
+      getAttribute: attr => attr === 'aria-pressed' ? String(enabled) : null
+    } : selector.startsWith('video') ? video : null,
+    querySelectorAll: () => rows,
+    getElementById: () => ({ textContent: JSON.stringify({ id: 'video123', available, language: 'en' }) })
+  },
+  chrome: { runtime: { onMessage: { addListener: callback => { watch = callback; } },
+    sendMessage: async message => { if (message.state) sent.push(message.state); return { ok: true }; } } } });
+vm.runInContext(await readFile(new URL('./content.js', import.meta.url), 'utf8'), context);
+await timer(); assert.equal(sent.length, 0);
+watch({ type: 'watch', session: 'test' }); await new Promise(setImmediate);
+assert.equal(sent.at(-1).captionStatus, 'enable');
+enabled = true; await timer(); assert.equal(sent.at(-1).captionStatus, 'waiting');
+const first = line('I can'); rows = [first]; await timer();
+first.innerText = 'We can do it.'; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+rows = [line('We can do it.')]; video.currentTime = 12.7; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'We can do it.');
+assert.equal(sent.at(-1).liveCaptions[0].observed, 12.5);
+assert.equal(sent.at(-1).liveCaptions[0].start, undefined);
+const firstId = sent.at(-1).liveCaptions[0].id;
+rows = []; await timer();
+assert.ok(sent.at(-1).liveCaptions[0].id > firstId);
+console.log('PASS extension: CC off/waiting, revise before finalizing, repeat in a separate rendered line');
+
+const top = line('First line.');
+const bottom = line('Second');
+rows = [top, bottom]; await timer();
+bottom.innerText = 'Second line.';
+rows = [bottom, line('Third line.')]; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'First line.');
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'Second line. Third line.');
+const stable = line('A rolling caption');
+rows = [stable]; await timer();
+now += 2500; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'A rolling caption');
+stable.innerText += ' revised late'; await timer();
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+
+const cue = { startTime: 13, endTime: 14, text: 'Timed English' };
+video.textTracks = [{ language: 'en', mode: 'showing', activeCues: [], cues: [cue, {startTime: 18, endTime: 20, text:'Future'}] }];
+video.currentTime = 13; video.textTracks[0].activeCues = [cue]; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+video.currentTime = 13.55; await timer();
+video.currentTime = 14; video.textTracks[0].activeCues = []; await timer();
+const timed = sent.at(-1).liveCaptions[0];
+assert.equal(timed.start, 13); assert.equal(timed.end, 14); assert.equal(timed.text, 'Timed English');
+const generation = sent.at(-1).generation;
+video.paused = true; video.seeking = true; video.currentTime = 40; await timer();
+assert.equal(sent.at(-1).paused, true); assert.equal(sent.at(-1).seeking, true);
+assert.ok(sent.at(-1).generation > generation);
+video.seeking = false; video.textTracks = []; enabled = false; available = false;
+await timer(); assert.equal(sent.at(-1).captionStatus, 'unavailable');
+location.href = 'https://www.youtube.com/watch?v=nextvid1'; await timer();
+assert.equal(sent.at(-1).videoId, 'nextvid1');
+console.log('PASS extension: active cues preserve timing, future cues stay unread, seek and video change propagate');
+
+let listener, removed, connection;
+const fetched = [];
+const chrome = {
+  tabs: { query: async () => [{ id: 7, url: location.href }], sendMessage: async () => {},
+    onRemoved: { addListener: cb => { removed = cb; } }, onUpdated: { addListener() {} } },
+  runtime: { getURL: path => 'chrome-extension://test/' + path, onMessage: { addListener: cb => { listener = cb; } } },
+  storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } } }
+};
+const background = vm.createContext({ chrome, AbortSignal, crypto: webcrypto, fetch: async (url, options) => {
+  fetched.push({ url, options }); return { ok: true };
+} });
+vm.runInContext(await readFile(new URL('./background.js', import.meta.url), 'utf8'), background);
+const send = (value, sender) => new Promise(resolve => listener(value, sender, resolve));
+const token = 'A'.repeat(48);
+assert.equal((await send({ type: 'configure', token }, { url: 'chrome-extension://test/popup.html' })).ok, true);
+assert.equal(JSON.parse(fetched.at(-1).options.body).started, true);
+const state = { type: 'state', session: connection.session, state: { position: 43 } };
+const from = id => ({ tab: { id }, frameId: 0, url: location.href });
+assert.equal((await send(state, from(8))).ok, false);
+assert.equal((await send(state, from(7))).ok, true);
+assert.equal(fetched.at(-1).url, 'http://127.0.0.1:18765/state');
+assert.equal(fetched.at(-1).options.headers['X-LiveCaption-Token'], token);
+assert.equal(JSON.parse(fetched.at(-1).options.body).position, 43);
+removed(7);
+await send(state, from(7));
+assert.equal(JSON.parse(fetched.at(-1).options.body).stopped, true);
+console.log('PASS extension: one-click start, paired tab only, stop on tab close');

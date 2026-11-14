@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Diagnostics;
 using System.Windows.Controls;
@@ -15,6 +15,8 @@ public partial class MainWindow : Window
     private readonly Func<IReadbackAudio> createReadbackAudio;
     private readonly bool revealAzureOptions;
     private SpeechReadback? readback;
+    private CaptionOverlay? overlay;
+    private VideoWindow? videoWindow;
     private Action<string>? onReadingStatus;
     private long readingGeneration;
     private bool uiReady;
@@ -45,6 +47,31 @@ public partial class MainWindow : Window
         UpdateModeControls();
         uiReady = true;
         UpdatePrivacy();
+    }
+
+    private void Overlay_Click(object sender, RoutedEventArgs e)
+    {
+        if (overlay is null)
+        {
+            overlay = new CaptionOverlay(() => ReadCheck.IsChecked = ReadCheck.IsChecked != true);
+            overlay.Closed += (_, _) => overlay = null;
+            overlay.Show();
+        }
+        else overlay.Activate();
+        RenderCaption();
+    }
+
+    private async void Video_Click(object sender, RoutedEventArgs e)
+    {
+        if (videoWindow is not null) { videoWindow.Activate(); return; }
+        stopRequested = true; session?.RequestStop(); CancelReading();
+        await StopSessionAsync();
+        if (closing || videoWindow is not null) return;
+        overlay?.Close();
+        videoWindow = new VideoWindow();
+        videoWindow.Closed += (_, _) => videoWindow = null;
+        videoWindow.Fallback += () => { ModeBox.SelectedIndex = 3; StatusText.Text = "Phát YouTube, rồi bấm Bắt đầu để phiên dịch trực tiếp."; Activate(); };
+        videoWindow.Show();
     }
 
     private void Mode_Changed(object sender, SelectionChangedEventArgs e)
@@ -95,6 +122,7 @@ public partial class MainWindow : Window
         EnglishText.Text = captions.English;
         VietnameseText.Text = captions.Vietnamese;
         ResultKind.Text = captions.IsFinal ? "ĐÃ CHỐT" : "TẠM THỜI • ĐANG CẬP NHẬT";
+        overlay?.Update(captions.English, captions.Vietnamese);
     }
 
     private async void Start_Click(object sender, RoutedEventArgs e)
@@ -103,6 +131,8 @@ public partial class MainWindow : Window
         try
         {
             if (session is not null || closing) return;
+            if (videoWindow is not null) { StatusText.Text = "Đóng cửa sổ Xem video trước khi phiên dịch trực tiếp."; return; }
+            Diagnostics.Mark("live_start");
             stopRequested = false;
             preparingReading = ReadCheck.IsChecked == true;
             earlySpeech.Clear();
@@ -119,13 +149,14 @@ public partial class MainWindow : Window
             Action<CaptionUpdate> onCaption = value => OnUi(id, () =>
             {
                 bool newFinal = captions.Apply(value);
+                if (newFinal) { Diagnostics.Mark("caption_ui_assigned", value.Id); captions.MarkReading(value.Id, ReadCheck.IsChecked == true ? "Đang chờ đọc" : "Chỉ phụ đề"); }
                 RenderCaption();
                 if (newFinal && ReadCheck.IsChecked == true && !stopRequested)
                 {
                     if (readback is not null) readback.Enqueue(value, SelectedVoice());
                     else if (preparingReading)
                     {
-                        if (earlySpeech.Count >= 3) earlySpeech.Dequeue();
+                        if (earlySpeech.Count >= 3) captions.MarkReading(earlySpeech.Dequeue().Caption.Id, "Bỏ đọc • khởi động chưa xong");
                         earlySpeech.Enqueue((value, SelectedVoice(), DateTimeOffset.UtcNow));
                     }
                 }
@@ -218,6 +249,8 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true; StartButton.IsEnabled = false;
+        overlay?.Close();
+        if (videoWindow is not null) await videoWindow.ShutdownAsync();
         session?.RequestStop();
         CancelReading();
         await StopSessionAsync();
@@ -234,8 +267,9 @@ public partial class MainWindow : Window
     private void CancelReading()
     {
         preparingReading = false;
-        earlySpeech.Clear();
+        while (earlySpeech.TryDequeue(out var pending)) captions.MarkReading(pending.Caption.Id, "Đã hủy đọc");
         readback?.Cancel();
+        foreach (var line in captions.History.Where(x => x.Reading is "Đang chờ đọc" or "Đang tạo giọng" or "Đang đọc")) line.Reading = "Đã hủy đọc";
     }
 
     private async Task StopReadingAsync(bool keepEarlySpeech = false)
@@ -275,6 +309,7 @@ public partial class MainWindow : Window
             readback = new SpeechReadback(output);
             onReadingStatus = text => OnUi(id, () => { if (epoch == readingGeneration) ReadingText.Text = text; });
             readback.Status += onReadingStatus;
+            readback.Progress += (captionId, text) => OnUi(id, () => { if (epoch == readingGeneration) captions.MarkReading(captionId, text); });
             readback.Start();
             while (earlySpeech.TryDequeue(out var early)) readback.Enqueue(early.Caption, early.Voice, early.At);
             ReadingText.Text = "Đọc bản dịch bật — chờ câu mới đã chốt. Không đọc lại lịch sử.";

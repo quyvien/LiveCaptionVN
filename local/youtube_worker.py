@@ -1,0 +1,84 @@
+"""Offline JSON-lines worker for either OPUS-MT or the preset VieNeu Turbo voice."""
+import base64
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import traceback
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+root = Path(sys.argv[1])
+os.environ["HF_HUB_CACHE"] = str(root / "models" / "youtube-hf")
+operation = sys.argv[2]
+protocol = sys.stdout
+
+
+def reply(payload):
+    print(json.dumps(payload, ensure_ascii=False), file=protocol, flush=True)
+
+
+def load_translation():
+    import torch
+    from transformers import MarianMTModel, MarianTokenizer
+    from subtitle_translation import translate_subtitle
+
+    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    path = root / "models" / "opus-mt-en-vi"
+    tokenizer = MarianTokenizer.from_pretrained(path, local_files_only=True)
+    model = MarianMTModel.from_pretrained(path, local_files_only=True).eval()
+
+    def translate(text):
+        inputs = tokenizer(text, return_tensors="pt", max_length=384, truncation=True)
+        budget = min(384, max(24, inputs.input_ids.shape[1] * 3 + 12))
+        with torch.inference_mode():
+            result = model.generate(**inputs, max_new_tokens=budget, num_beams=2, no_repeat_ngram_size=4)
+        return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
+
+    def run(text):
+        # Keep technical phrases together so an isolated acronym does not change their meaning.
+        text = re.sub(r"\bAPI latency\b", "API response delay", text, flags=re.I)
+        return {"text": translate_subtitle(text, translate, preserve_numbers=True)}
+
+    return run
+
+
+def load_voice():
+    import soundfile
+    from vieneu import Vieneu
+
+    path = root / "models" / "vieneu-v3-turbo"
+    tts = Vieneu(mode="v3turbo", device="cpu", backend="onnx",
+                 backbone_repo=str(path), onnx_dir=str(path / "onnx_update"), threads=4)
+    voice = tts.get_preset_voice("Xuân Vĩnh")
+
+    def synthesize(text):
+        audio = tts.infer(text, voice=voice)
+        buffer = io.BytesIO()
+        soundfile.write(buffer, audio, tts.sample_rate, format="WAV", subtype="PCM_16")
+        return {"wav": base64.b64encode(buffer.getvalue()).decode("ascii")}
+
+    return synthesize
+
+
+with contextlib.redirect_stdout(sys.stderr):
+    try:
+        run = {"translate": load_translation, "synthesize": load_voice}[operation]()
+        reply({"ready": True})
+    except Exception:
+        traceback.print_exc()
+        reply({"ready": False})
+        sys.exit(1)
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            if request["op"] != operation:
+                raise ValueError("Wrong worker operation.")
+            reply(run(request["text"].strip()))
+        except Exception:
+            traceback.print_exc()
+            reply({"error": "Local inference failed."})
