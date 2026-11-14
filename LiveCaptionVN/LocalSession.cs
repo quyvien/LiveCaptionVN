@@ -8,10 +8,12 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     private readonly CancellationTokenSource cancellation = new();
     private readonly LocalSegmenter segmenter = new();
     private readonly LocalSpeechEngine speech = new();
-    private readonly Channel<float[]> chunks = Channel.CreateBounded<float[]>(new BoundedChannelOptions(2)
+    private sealed record LocalChunk(string Id, float[] Samples);
+    private int segmentIndex;
+    private readonly Channel<LocalChunk> chunks = Channel.CreateBounded<LocalChunk>(new BoundedChannelOptions(2)
     {
         SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
-    });
+    }, dropped => Diagnostics.Mark("asr_dropped_before_recognition", dropped.Id));
     private LoopbackAudio? audio;
     private LocalWorker? worker;
     private Task? inference;
@@ -19,6 +21,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     private int failed;
     private bool disposed;
     private string? initialIsolationFailure;
+    private bool firstPcm;
     public LocalWorker Worker => worker ?? throw new UserMessageException("Model trên máy chưa sẵn sàng.");
     public override async Task StartAsync()
     {
@@ -34,22 +37,30 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         if (ReadbackRequested) initialIsolationFailure = await StartProtectedAudioAsync().ConfigureAwait(false);
         else await StartAudioAsync(false).ConfigureAwait(false);
     }
-    private void OnSegment(float[] samples) => chunks.Writer.TryWrite(samples);
+    private void OnSegment(float[] samples)
+    {
+        string id = "local-" + Interlocked.Increment(ref segmentIndex);
+        Diagnostics.Mark("asr_segment", id, new { samples = samples.Length });
+        chunks.Writer.TryWrite(new(id, samples));
+    }
     private async Task ProcessChunksAsync()
     {
         var token = cancellation.Token;
-        int index = 0;
         try
         {
-            await foreach (var samples in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            await foreach (var chunk in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
-                string english = await speech.TranscribeAsync(samples, token).ConfigureAwait(false);
+                string id = chunk.Id;
+                Diagnostics.Mark("asr_request", id);
+                string english = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(english)) continue;
-                string id = "local-" + index++;
+                Diagnostics.Mark("asr_final", id);
                 Emit(new(id, english, "", false));
+                Diagnostics.Mark("translation_request", id);
                 using var translated = await Worker.RequestAsync("translate", english, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 string vietnamese = translated.RootElement.GetProperty("text").GetString() ?? "";
+                Diagnostics.Mark("translation_ready", id);
                 Emit(new(id, english, vietnamese, true));
             }
         }
@@ -71,7 +82,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         string source = await audio.StartAsync(exclude).ConfigureAwait(false);
         Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn → Piper • trên máy");
     }
-    private void OnPcm(byte[] pcm) { if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
+    private void OnPcm(byte[] pcm) { if (!firstPcm) { firstPcm = true; Diagnostics.Mark("pcm_first"); } if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
     private async Task StopAudioAsync()
     {
         if (audio is null) return;

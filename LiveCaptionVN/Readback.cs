@@ -12,13 +12,14 @@ public sealed class ReadbackQueue(int capacity = 3, TimeSpan? maxAge = null)
     private readonly TimeSpan ageLimit = maxAge ?? TimeSpan.FromSeconds(8);
     private readonly object gate = new();
     public int Dropped { get; private set; }
+    public event Action<string, string>? Skipped;
     public int Count { get { lock (gate) return pending.Count; } }
     public bool Enqueue(ReadbackItem item)
     {
         lock (gate)
         {
             if (capacity < 1 || string.IsNullOrWhiteSpace(item.Text) || !seen.Add(item.Id)) return false;
-            while (pending.Count >= capacity) { pending.Dequeue(); Dropped++; }
+            while (pending.Count >= capacity) { var old = pending.Dequeue(); Dropped++; Skipped?.Invoke(old.Id, "Bỏ đọc • hàng đợi đầy"); }
             pending.Enqueue(item);
             return true;
         }
@@ -32,11 +33,12 @@ public sealed class ReadbackQueue(int capacity = 3, TimeSpan? maxAge = null)
             {
                 if (!IsExpired(item, now)) return true;
                 Dropped++;
+                Skipped?.Invoke(item!.Id, "Bỏ đọc • quá 8 giây");
             }
             item = null; return false;
         }
     }
-    public void Clear() { lock (gate) pending.Clear(); }
+    public void Clear() { lock (gate) { while (pending.TryDequeue(out var item)) Skipped?.Invoke(item.Id, "Đã hủy đọc"); } }
     public void MarkSkipped() { lock (gate) Dropped++; }
 }
 
@@ -62,10 +64,15 @@ public sealed class SpeechReadback
     private volatile bool stopped;
     public bool IsFaulted { get; private set; }
     public event Action<string>? Status;
+    public event Action<string, string>? Progress;
 
     public SpeechReadback(IReadbackAudio audio, ReadbackQueue? queue = null, Func<DateTimeOffset>? clock = null)
     {
-        this.audio = audio; this.queue = queue ?? new(); this.clock = clock ?? (() => DateTimeOffset.UtcNow);
+        this.audio = audio; this.queue = queue ?? new();
+        var origin = DateTimeOffset.UtcNow;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        this.clock = clock ?? (() => origin + timer.Elapsed);
+        this.queue.Skipped += (id, reason) => Progress?.Invoke(id, reason);
     }
     public void Start() { lock (lifecycle) { if (!stopped) worker ??= Task.Run(RunAsync); } }
     public bool Enqueue(CaptionUpdate update, string voice, DateTimeOffset? receivedAt = null)
@@ -74,6 +81,7 @@ public sealed class SpeechReadback
         {
             if (stopped || IsFaulted || !update.IsFinal || string.IsNullOrWhiteSpace(update.Vietnamese)) return false;
             if (!queue.Enqueue(new(update.Id, update.Vietnamese, voice, receivedAt ?? clock()))) return false;
+            Progress?.Invoke(update.Id, "Đang chờ đọc");
             wake.Writer.TryWrite(true);
             return true;
         }
@@ -96,6 +104,7 @@ public sealed class SpeechReadback
     private async Task RunAsync()
     {
         var token = cancellation.Token;
+        string? active = null;
         try
         {
             while (await wake.Reader.WaitToReadAsync(token).ConfigureAwait(false))
@@ -104,26 +113,35 @@ public sealed class SpeechReadback
                 while (queue.TryTake(clock(), out var item))
                 {
                     token.ThrowIfCancellationRequested();
+                    active = item!.Id;
+                    Progress?.Invoke(active, "Đang tạo giọng");
+                    Diagnostics.Mark("tts_request", active);
                     Report("Đang tổng hợp giọng đọc…");
                     byte[] pcm = await audio.SynthesizeAsync(item!.Text, item.Voice, token).ConfigureAwait(false);
+                    Diagnostics.Mark("tts_audio_complete", active);
                     token.ThrowIfCancellationRequested();
                     // Synthesis itself may have taken too long; do not play a stale utterance.
-                    if (queue.IsExpired(item, clock())) { queue.MarkSkipped(); Report("Bỏ đoạn đã trễ trước khi phát."); continue; }
+                    if (queue.IsExpired(item, clock())) { queue.MarkSkipped(); Progress?.Invoke(active, "Bỏ đọc • tổng hợp quá lâu"); active = null; Report("Bỏ đoạn đã trễ trước khi phát."); continue; }
                     Report("Đang đọc bản dịch…");
+                    Progress?.Invoke(active, "Đang đọc");
+                    Diagnostics.Mark("playback_request", active);
                     await audio.PlayAsync(pcm, token).ConfigureAwait(false);
+                    Progress?.Invoke(active, "Đã đọc"); active = null;
                     token.ThrowIfCancellationRequested();
                 }
                 Report("Đọc bản dịch bật — chờ câu tiếng Việt đã chốt.");
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { if (active is not null) Progress?.Invoke(active, "Đã hủy đọc"); }
         catch (UserMessageException ex)
         {
+            if (active is not null) Progress?.Invoke(active, "Lỗi đọc");
             lock (lifecycle) { IsFaulted = true; queue.Clear(); }
             Report($"Lỗi đọc giọng AI: {ex.Message} Phụ đề tiếp tục; tắt rồi bật Đọc bản dịch để thử lại.");
         }
         catch
         {
+            if (active is not null) Progress?.Invoke(active, "Lỗi đọc");
             lock (lifecycle) { IsFaulted = true; queue.Clear(); }
             Report("Lỗi đọc giọng AI. Kiểm tra bộ đọc và thiết bị phát. Phụ đề tiếp tục; tắt rồi bật Đọc bản dịch để thử lại.");
         }

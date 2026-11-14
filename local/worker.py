@@ -11,6 +11,7 @@ import io
 import wave
 import time
 import traceback
+from subtitle_translation import translate_subtitle
 
 def reply(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
@@ -28,6 +29,15 @@ try:
     # Same NLLB checkpoint, lower memory/compute demand for this personal prototype.
     model = torch.ao.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
     voice = PiperVoice.load(str(root / "models" / "piper" / "vi_VN-vais1000-medium.onnx"))
+    target_language = tokenizer.convert_tokens_to_ids("vie_Latn")
+
+    def translate(text):
+        inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=256)
+        with torch.inference_mode():
+            result = model.generate(**inputs, forced_bos_token_id=target_language,
+                                    max_new_tokens=256, num_beams=3)
+        return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
+
     reply({"ready": True})
     for line in sys.stdin:
         request = json.loads(line)
@@ -35,10 +45,7 @@ try:
         try:
             text = request["text"].strip()
             if request["op"] == "translate":
-                inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=256)
-                with torch.inference_mode():
-                    result = model.generate(**inputs, forced_bos_token_id=tokenizer.convert_tokens_to_ids("vie_Latn"), max_new_tokens=256, num_beams=1)
-                reply({"text": tokenizer.batch_decode(result, skip_special_tokens=True)[0], "seconds": time.perf_counter() - started})
+                reply({"text": translate_subtitle(text, translate), "seconds": time.perf_counter() - started})
             elif request["op"] == "synthesize":
                 audio = io.BytesIO()
                 with wave.open(audio, "wb") as output:
