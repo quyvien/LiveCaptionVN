@@ -1,0 +1,90 @@
+# Xem và nghe tiếng Việt trên Windows 11
+
+## Khởi chạy
+
+Tại PowerShell trong `D:\Phien-dich-truc-tiep`:
+
+```powershell
+dotnet run --project .\LiveCaptionVN\LiveCaptionVN.csproj --configuration Release
+```
+
+Chế độ mặc định vẫn là **Lồng tiếng trên máy**, Whisper.net → NLLB → Piper, không khóa API. Giữ Azure tùy chọn qua `-- --azure`; không cần cấu hình Azure để dùng các luồng bên dưới.
+
+## Phiên dịch trực tiếp
+
+1. Phát YouTube trong Chrome/Edge trên loa/tai nghe mong muốn.
+2. Trong cửa sổ chính, giữ chế độ trên máy và **Đọc bản dịch**, bấm **Bắt đầu** một lần. Đợi nạp model; app chỉ bắt đầu thu sau khi nạp xong. Muốn giữ đủ câu đầu, tạm dừng video trong lúc nạp rồi phát khi app đã nghe.
+3. Kiểm tra thanh mức, tiếng Anh, bản Việt **ĐÃ CHỐT** và giọng Piper. Nguồn đọc phải ghi process loopback loại app và tiến trình con. Nếu cách ly thất bại, app giữ phụ đề, báo rõ nguyên nhân và ngăn giọng tự thu lại.
+4. Bấm **Phụ đề nổi**. Kéo thanh tiêu đề hoặc vùng chữ để di chuyển; **Ghim** giữ trên cùng; bỏ **Song ngữ** để chỉ xem tiếng Việt. Nút bật/tắt giọng ở cửa sổ nổi giữ phụ đề hoạt động.
+5. Lịch sử ghi trạng thái chờ, tạo giọng, đang đọc, đã đọc, bỏ đọc hoặc hủy. Hàng đọc tối đa 3 đoạn; đoạn quá 8 giây từ bản chốt bị bỏ. Phụ đề của đoạn đã chốt vẫn giữ trong RAM. Đoạn bị bỏ trước nhận dạng do kênh thu đầy chưa có văn bản để đưa vào lịch sử; trace đánh dấu riêng.
+6. **Dừng** hủy cả nguồn thu và giọng; **Bắt đầu** tạo phiên mới. Đóng app cũng hủy đọc.
+
+## Video trong máy + SRT
+
+1. Bấm **Xem video + SRT / YouTube**. Phiên trực tiếp đang chạy sẽ dừng để tránh tranh backend/đọc trùng.
+2. **Mở video trong máy**, ưu tiên MP4 H.264/AAC mà Windows giải mã được. App tự tìm `.srt` cùng tên cùng thư mục. Hoặc dùng **Mở SRT tiếng Anh**. SRT cần UTF-8 và đúng bản video; không tự suy đoán lệch mốc từ file khác.
+3. Bấm **Chuẩn bị** để nạp NLLB/Piper và dịch/tạo audio trước. Tối đa 8 đoạn trong 45 giây video phía trước được giữ trong RAM; trạng thái cho biết tiến độ. Lịch sử giữ các đoạn đã chuẩn bị, không chỉ đoạn đã đọc.
+4. **Bắt đầu / tiếp tục** chờ đoạn mở đầu sẵn sàng rồi phát. Có thể bấm Tạm dừng/Dừng trong lúc chờ; app không tự phát lại sau yêu cầu đã hủy. Video không có SRT vẫn xem được, nhưng cần mở SRT hoặc chuyển trực tiếp để nghe dịch.
+5. **Tạm dừng** ngắt giọng. Kéo thanh tua hoặc dùng phím mũi tên trên thanh để tới vị trí mới. Tua hủy công việc/audio cũ; khi đang tạm dừng, tua không tự phát video.
+6. Chọn tốc độ từ 0,5× đến 2×. Lịch đọc theo đồng hồ video; **giọng Piper giữ tốc độ nói tự nhiên**, chưa có time-stretch. Khi đổi tốc độ hoặc tiếp tục giữa một đoạn đang đọc dở, app có thể đọc lại từ đầu đoạn hiện tại. Không tiếp tục âm thanh cũ của vị trí đã rời.
+7. Giọng chỉ được phát trong cửa sổ mốc nguồn, kết thúc tại cuối đoạn hoặc khi đoạn kế tiếp bắt đầu. Nếu quá dài, ngắt và ghi “Cắt giọng”; chưa có bản dịch kịp thì “Bỏ đọc”. Có thể nghe thiếu phần cuối; không coi đây là đọc đủ mà không có độ trễ.
+8. **Dừng** ngắt âm thanh, dừng video và giải phóng worker; Bắt đầu sẽ nạp lại. Đóng cửa sổ video giải phóng player, backend và kết nối trình duyệt.
+
+Không thêm tự giảm âm lượng tiếng gốc trong phiên bản này. Vì vậy không có thay đổi âm lượng Windows/trình duyệt cần khôi phục. Điều chỉnh âm lượng nguồn thủ công nếu cần; chế độ trực tiếp vẫn phải nhận được tiếng nguồn.
+
+## YouTube qua tiện ích Chrome/Edge
+
+1. Mở `chrome://extensions` hoặc `edge://extensions`, bật Developer mode, chọn **Load unpacked / Tải tiện ích đã giải nén**, chọn thư mục `D:\Phien-dich-truc-tiep\browser-extension`. Chưa phát hành trên cửa hàng; không cài tự động.
+2. Mở video tại `https://www.youtube.com/watch?v=...` hoặc Shorts. Tải lại tab sau khi cài tiện ích.
+3. Trong app, mở **Xem video + SRT / YouTube → Kết nối YouTube → Chép mã ghép nối**.
+4. Mở popup tiện ích trên tab muốn xem, dán mã và bấm **Dịch video này** một lần. Chọn CC tiếng Anh trên YouTube. Nếu CC đang tắt thì app tự tiếp tục khi bạn bật. Khi CC bật và chưa có lời, app hiển thị **Đang chờ phụ đề**.
+5. App dùng OPUS-MT và VieNeu-TTS v3 Turbo trên máy. Tải model một lần bằng `powershell -ExecutionPolicy Bypass -File .\scripts\Setup-YouTubeLocal.ps1` từ thư mục repo. Tiện ích giữ mốc TextTrack nếu có. Với chữ trên player, tiện ích gửi vị trí quan sát, gộp các dòng cuộn và chốt khi hết cụm hoặc đến hạn 2,4 giây trong lúc phát. Bật **Đọc bản dịch** để nghe giọng dựng sẵn Xuân Vĩnh.
+6. Tua, đổi video, đóng tab hoặc bấm **Dừng** sẽ bỏ hàng cũ. Tạm dừng YouTube ngắt giọng đang phát. Để mở lại sau khi bấm **Dừng**, bấm **Dịch video này** trong tiện ích.
+7. Nếu muốn dùng SRT, chọn **Mở SRT tiếng Anh** sau khi app hiển thị đúng video ID, rồi bấm **Chuẩn bị**. Đổi video sẽ bỏ SRT đã gắn.
+
+Để cập nhật tiện ích đã cài, bấm **Tải lại** trên thẻ LiveCaptionVN ở trang quản lý tiện ích, rồi tải lại tab YouTube và ghép lại bằng mã của app bản mới.
+
+## Các lệnh kiểm thử
+
+```powershell
+dotnet build .\LiveCaptionVN\LiveCaptionVN.csproj --configuration Release
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release
+node .\browser-extension\checks.mjs
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release -- --browser-ui-smoke
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release -- --browser-ui-local
+```
+
+Thử backend local thật trên 10 câu tự tạo, không phát tiếng, không gọi API:
+
+```powershell
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release -- --video-smoke .\samples\ten-cues.en.srt
+```
+
+Kết quả JSON và 10 WAV ở `artifacts/video-smoke/`. Đây là thời gian chuẩn bị từ văn bản, không phải độ trễ hình/tiếng.
+
+MP4 thử đã tạo tại `artifacts/video-fixture/ten-cues.mp4`, SRT cùng tên, 70 giây với 10 câu **tiếng Anh tổng hợp bằng Microsoft David Desktop**, không phải YouTube. Có thể mở ngay để thử thao tác. Tái tạo khi có FFmpeg và Windows English desktop voice:
+
+```powershell
+.\scripts\New-VideoFixture.ps1 -Ffmpeg 'C:\duong-dan\ffmpeg.exe'
+dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --configuration Release -- --video-ui-smoke .\artifacts\video-fixture\ten-cues.mp4
+```
+
+FFmpeg dùng tạo fixture nằm riêng ở `artifacts/media-fixture-tools`; không phải phụ thuộc của app. Bài test UI này dùng decoder WPF thật, tắt âm nguồn và dùng TTS giả để kiểm tra đồng hồ/hủy phát. Không đo âm nghe được.
+
+## Ghi để đo độ trễ thật
+
+1. Chọn cùng một video tiếng Anh ít nhạc, ít nhất 10 câu, cùng loa/tai nghe, 1×. Ghi URL, khoảng video, tên thiết bị, chế độ local/API, bản build và tốc độ. Với dịch trước, dùng SRT đúng bản đó; có thể dùng MP4 fixture để kiểm tra trước nhưng không thay nghiệm thu YouTube.
+2. Dùng OBS Display Capture ghi cả video, vùng phụ đề và lịch sử; Desktop Audio/Audio Output Capture đúng đầu ra để có cả tiếng Anh và Piper. Nghe lại clip thử trước; tránh thu trùng nguồn. Desktop audio là tín hiệu đầu ra số; nếu cần xác nhận âm qua thiết bị vật lý, ghi thêm mic/thiết bị ngoài và ghi rõ phương pháp. [Tài liệu nguồn âm thanh OBS](https://obsproject.com/kb/audio-sources).
+3. Ghi lượt mở mới từ trước khi khởi chạy app, lượt ổn định cùng đoạn, rồi 1–2 phút nói nhanh. Với dịch trước, quay cả tiến độ chuẩn bị. Tiếp tục ghi cho tới hết audio/hàng đợi. Thử thêm pause, seek tới/lui, 0,75×/1,5×, đổi video, thiếu SRT, Start–Stop–Start và đóng khi đang đọc.
+4. Dùng giây từ đầu **cùng bản ghi** để đánh dấu từng đoạn: `en_start`, `en_end`, `caption_visible_final`, `voice_audible`, và `source_cue_start` với chế độ dịch trước. Nếu app gộp câu, dùng biên thực tế của đoạn gộp; giữ hàng bỏ đọc/trùng/không ghép được với mốc thiếu, không gán 0.
+5. Trực tiếp: trễ phụ đề = `caption_visible_final − en_end`; trễ giọng = `voice_audible − en_end`; từ bắt đầu lời nói = `voice_audible − en_start`. Dịch trước: lệch lịch = `voice_audible − source_cue_start`, âm là sớm, dương là trễ. Báo riêng chế độ và lượt, trung vị, trễ lớn nhất và số đoạn bỏ/cắt giọng. Không bỏ qua các đoạn mất khi kết luận có tụt dần hay không.
+6. Gửi file ghi gốc MKV/MP4 với thông tin ở bước 1. Chưa có bản ghi này nên chưa có bảng số đo nghe thực tế trước/sau cho phiên bản mới.
+
+Log chẩn đoán tùy chọn, trước khi mở app:
+
+```powershell
+$env:LIVECAPTIONVN_TRACE = 'D:\Phien-dich-truc-tiep\artifacts\latency-trace.jsonl'
+dotnet run --project .\LiveCaptionVN\LiveCaptionVN.csproj --configuration Release
+```
+
+Thư mục log phải có sẵn. Mốc `seconds` dùng một nguồn Stopwatch của tiến trình C#, gồm nhận PCM đầu tiên, chốt đoạn, yêu cầu/chốt ASR, bản dịch sẵn sàng, WAV TTS hoàn chỉnh, gán UI và gọi phát. Không ghi văn bản, audio hoặc khóa. Mốc gán UI/gọi phát không chứng minh khung hình đã hiển thị hay tiếng đã nghe; vẫn cần bản ghi. Mốc không được tự trừ với đồng hồ YouTube hay log tiến trình khác. Khi so trước/sau, giữ cùng cấu hình trace/ghi vì ghi log và quay màn hình cũng tạo tải.

@@ -1,6 +1,6 @@
 # LiveCaptionVN
 
-Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Mặc định **Lồng tiếng trên máy** với Whisper.net, NLLB-200 distilled 600M và Piper; không cần khóa API. Azure và giọng Hoài My/Nam Minh vẫn là chế độ chọn riêng. Chưa có micro, phụ đề nổi, đăng nhập hay lưu bản ghi.
+Ứng dụng WPF trên Windows 11, .NET 10 LTS, chỉ thu âm thanh hệ thống sau khi bấm **Bắt đầu**. Mặc định **Lồng tiếng trên máy** với Whisper.net, NLLB-200 distilled 600M và Piper; không cần khóa API. Azure và giọng Hoài My/Nam Minh vẫn là chế độ chọn riêng. Có phụ đề nổi và luồng video + SRT dịch trước; chưa có micro, đăng nhập hay lưu bản ghi âm thanh. Xem [luồng video/YouTube và các kiểm thử mới](VIDEO-MODE.md).
 
 Mục tiêu chính là **lồng tiếng Việt trực tiếp khi xem YouTube**: video vẫn chạy, một lần Bắt đầu mở phiên nghe → dịch → phụ đề Anh–Việt → đọc từng đoạn Việt đã chốt. Không cần bấm lại sau mỗi câu. Nút **Tắt giọng đọc** giữ phiên phụ đề; nút **Dừng** dừng cả nghe và đọc. [Hướng dẫn model, kết quả đo và thử chế độ trên máy](LOCAL-MODE.md). Tài liệu Azure bên dưới chỉ áp dụng khi chọn chế độ Azure.
 
