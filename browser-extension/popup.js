@@ -6,4 +6,3 @@ document.getElementById('disconnect').onclick = async () => {
   await chrome.runtime.sendMessage({ type: 'disconnect' });
   document.getElementById('status').textContent = 'Đã ngắt phiên YouTube.';
 };
-
