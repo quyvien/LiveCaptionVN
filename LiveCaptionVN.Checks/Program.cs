@@ -4,6 +4,24 @@ using System.Collections.Concurrent;
 using LiveCaptionVN;
 using NAudio.Wave;
 
+if (args.Contains("--browser-ui-smoke") || args.Contains("--browser-ui-local"))
+{
+    BrowserUiSmoke.Run(args.Contains("--browser-ui-local"));
+    return;
+}
+
+if (args.Length >= 2 && args[0] == "--video-ui-smoke")
+{
+    VideoUiSmoke.Run(args[1]);
+    return;
+}
+
+if (args.Length >= 2 && args[0] == "--video-smoke")
+{
+    await VideoSmoke.RunAsync(args[1]);
+    return;
+}
+
 if (args.Length >= 2 && args[0] == "--local-smoke")
 {
     await LocalSmoke.RunAsync(args[1], args.Contains("--play"));
@@ -173,5 +191,7 @@ using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(liv
 await ReadbackChecks.RunAsync(Check);
 await ConfigurationChecks.RunAsync(Check);
 await LocalChecks.RunAsync(Check);
+await VideoChecks.RunAsync(Check);
+await GoogleVideoChecks.RunAsync(Check);
 int uiChecks = UiSmoke.Run();
 Console.WriteLine($"All {passed} core checks and {uiChecks} WPF checks passed. Synthetic audio only; no WASAPI capture or Azure request performed.");

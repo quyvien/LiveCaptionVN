@@ -49,6 +49,10 @@ internal static class UiSmoke
                         "Unconfigured Azure option is hidden and disabled in normal UI");
                     Assert(Control<ComboBox>("VoiceBox").Visibility == Visibility.Collapsed && Control<TextBlock>("LocalVoiceText").Visibility == Visibility.Visible,
                         "Local UI shows Piper without unavailable Azure voice selector");
+                    var floating = new CaptionOverlay(() => { });
+                    floating.Show(); floating.Update("Hello", "Xin chào");
+                    Assert(floating.Topmost && floating.IsVisible && floating.Title.Contains("Phụ đề nổi"), "Floating bilingual window opens pinned without audio capture");
+                    floating.Close();
                     mode.SelectedIndex = 1;
                     Control<CheckBox>("ReadCheck").IsChecked = false;
                     start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
