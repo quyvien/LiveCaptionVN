@@ -62,13 +62,15 @@ public sealed class SpeechReadback
     private readonly object lifecycle = new();
     private bool disposed;
     private volatile bool stopped;
+    private readonly bool traceYouTube;
     public bool IsFaulted { get; private set; }
     public event Action<string>? Status;
     public event Action<string, string>? Progress;
 
-    public SpeechReadback(IReadbackAudio audio, ReadbackQueue? queue = null, Func<DateTimeOffset>? clock = null)
+    public SpeechReadback(IReadbackAudio audio, ReadbackQueue? queue = null, Func<DateTimeOffset>? clock = null,
+        bool traceYouTube = false)
     {
-        this.audio = audio; this.queue = queue ?? new();
+        this.audio = audio; this.queue = queue ?? new(); this.traceYouTube = traceYouTube;
         var origin = DateTimeOffset.UtcNow;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         this.clock = clock ?? (() => origin + timer.Elapsed);
@@ -115,10 +117,12 @@ public sealed class SpeechReadback
                     token.ThrowIfCancellationRequested();
                     active = item!.Id;
                     Progress?.Invoke(active, "Đang tạo giọng");
-                    Diagnostics.Mark("tts_request", active);
+                    Diagnostics.Mark("tts_request", active,
+                        traceYouTube && Diagnostics.CaptureYouTube ? new { text = item.Text } : null);
                     Report("Đang tổng hợp giọng đọc…");
                     byte[] pcm = await audio.SynthesizeAsync(item!.Text, item.Voice, token).ConfigureAwait(false);
                     Diagnostics.Mark("tts_audio_complete", active);
+                    if (traceYouTube) Diagnostics.SaveYouTubeWave(active, pcm);
                     token.ThrowIfCancellationRequested();
                     // Synthesis itself may have taken too long; do not play a stale utterance.
                     if (queue.IsExpired(item, clock())) { queue.MarkSkipped(); Progress?.Invoke(active, "Bỏ đọc • tổng hợp quá lâu"); active = null; Report("Bỏ đoạn đã trễ trước khi phát."); continue; }
@@ -126,6 +130,7 @@ public sealed class SpeechReadback
                     Progress?.Invoke(active, "Đang đọc");
                     Diagnostics.Mark("playback_request", active);
                     await audio.PlayAsync(pcm, token).ConfigureAwait(false);
+                    Diagnostics.Mark("playback_complete", active);
                     Progress?.Invoke(active, "Đã đọc"); active = null;
                     token.ThrowIfCancellationRequested();
                 }

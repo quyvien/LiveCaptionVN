@@ -87,4 +87,18 @@ $env:LIVECAPTIONVN_TRACE = 'D:\Phien-dich-truc-tiep\artifacts\latency-trace.json
 dotnet run --project .\LiveCaptionVN\LiveCaptionVN.csproj --configuration Release
 ```
 
-Thư mục log phải có sẵn. Mốc `seconds` dùng một nguồn Stopwatch của tiến trình C#, gồm nhận PCM đầu tiên, chốt đoạn, yêu cầu/chốt ASR, bản dịch sẵn sàng, WAV TTS hoàn chỉnh, gán UI và gọi phát. Không ghi văn bản, audio hoặc khóa. Mốc gán UI/gọi phát không chứng minh khung hình đã hiển thị hay tiếng đã nghe; vẫn cần bản ghi. Mốc không được tự trừ với đồng hồ YouTube hay log tiến trình khác. Khi so trước/sau, giữ cùng cấu hình trace/ghi vì ghi log và quay màn hình cũng tạo tải.
+Khi cần phân biệt lỗi lặp của CC, bản dịch, TTS và trình phát, đặt thêm biến
+`$env:LIVECAPTIONVN_TRACE_YOUTUBE_MEDIA = '1'` trước khi mở app. Biến này cho phép
+ghi chữ Anh–Việt của phiên YouTube và WAV tổng hợp trong thư mục cạnh log có đuôi
+`.audio`. App không ghi mã ghép nối hoặc khóa vào trace. Tắt tùy chọn sau khi thử
+và chỉ chia sẻ đoạn log/WAV cần xem.
+
+Lọc log theo `id` (phiên, lần đổi vị trí, mã đoạn). `youtube_cc_received` có video
+ID, vị trí phát, mốc quan sát và cờ `duplicate`. Đếm `youtube_cc_final`,
+`tts_request`, `tts_audio_complete` và `playback_request` theo cùng ID; có thể có
+nhiều lần nhận vì retry. `youtube_translation_final` ghi bản dịch và
+`youtube_tts_wave_saved` chỉ tới WAV để nghe riêng. Nếu lỗi xuất hiện, ghi lại URL,
+khoảng thời gian (kèm vài giây trước khi nghe lặp), tốc độ, câu tiếng Anh và từ
+tiếng Việt bị lặp. Dùng âm thanh bản ghi Windows để đo thời điểm thực sự nghe.
+
+Thư mục log phải có sẵn. Mốc `seconds` dùng một nguồn Stopwatch trong app C#. Trace mặc định chỉ ghi siêu dữ liệu. Dùng bản ghi Windows để xác định lúc chữ thực sự xuất hiện và âm thanh bắt đầu nghe được. Khi so trước/sau, giữ cùng cấu hình trace và ghi âm để tải đo tương đương.

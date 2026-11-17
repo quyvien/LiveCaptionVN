@@ -272,7 +272,8 @@ public sealed class VideoWindow : Window
         if (!browserMode) return;
         if (snapshot.Started)
         {
-            EndBrowser(); browserSession = snapshot.SessionId; browserId = ""; manualSrt = false;
+            if (browserSession == snapshot.SessionId) return;
+            EndBrowser(); browserSession = snapshot.SessionId; browserId = ""; browserGeneration = 0; manualSrt = false;
             LoadSource([]);
             status.Text = "";
             if (browserDub is null) PrepareBrowser();
@@ -291,6 +292,7 @@ public sealed class VideoWindow : Window
         bool reconnected = browser is null;
         double expected = browser is null ? snapshot.Position : browser.Position + (!browser.Paused && !browser.Seeking ? lastBrowser.Elapsed.TotalSeconds * browser.Rate : 0);
         bool changed = snapshot.VideoId != browserId;
+        if (snapshot.Generation < browserGeneration) return;
         bool reset = changed || snapshot.Generation != browserGeneration || snapshot.Seeking;
         browser = snapshot; lastBrowser.Restart();
         if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "YouTube • " + browserId; }
@@ -313,10 +315,14 @@ public sealed class VideoWindow : Window
         if (snapshot.Seeking || snapshot.LiveCaptions is null) return;
         foreach (var cue in snapshot.LiveCaptions)
         {
-            if (cue.Id <= lastLiveCue) continue;
-            lastLiveCue = cue.Id;
             var item = new SubtitleCue($"{browserSession:N}-{browserGeneration}-{cue.Id}", cue.Start ?? cue.Observed,
                 cue.End ?? cue.Observed, cue.Text);
+            bool duplicate = cue.Id <= lastLiveCue;
+            Diagnostics.Mark("youtube_cc_received", item.Id, new { videoId = snapshot.VideoId,
+                snapshot.Position, cue.Observed, cue.Start, cue.End, duplicate });
+            if (duplicate) continue;
+            lastLiveCue = cue.Id;
+            Diagnostics.Mark("youtube_cc_final", item.Id, Diagnostics.CaptureYouTube ? new { english = cue.Text } : null);
             browserDub?.Add(item, DateTimeOffset.UtcNow);
         }
     }

@@ -71,6 +71,8 @@ internal sealed class BrowserDub(
                     Diagnostics.Mark("youtube_translate_request", item.Cue.Id, new { item.Cue.Start, item.Cue.End });
                     string vi = await translate(item.Cue, token);
                     if (token.IsCancellationRequested) return;
+                    Diagnostics.Mark("youtube_translation_final", item.Cue.Id,
+                        Diagnostics.CaptureYouTube ? new { vietnamese = vi } : null);
                     var update = new CaptionUpdate(item.Cue.Id, item.Cue.English, vi, true);
                     caption(update);
                     Diagnostics.Mark("youtube_caption_assigned", item.Cue.Id);
@@ -84,7 +86,7 @@ internal sealed class BrowserDub(
                     if (token.IsCancellationRequested || !play || !read || revision != playbackRevision) continue;
                     if (speech is null)
                     {
-                        var current = new SpeechReadback(audio, clock: () => DateTimeOffset.UtcNow);
+                        var current = new SpeechReadback(audio, clock: () => DateTimeOffset.UtcNow, traceYouTube: true);
                         current.Progress += (id, text) =>
                         {
                             if (text.StartsWith("Bỏ đọc", StringComparison.Ordinal))

@@ -5,9 +5,29 @@ using System.Text.Json;
 namespace LiveCaptionVN;
 
 // Opt-in; timestamps are all taken in this process, including worker replies.
-// No transcript, PCM or credentials are written. Playback-call != audible onset.
+// Default traces contain event metadata. YouTube text/WAV requires a separate opt-in.
+// Playback-call != audible onset.
 public static class Diagnostics
 {
+    internal static bool CaptureYouTube => Environment.GetEnvironmentVariable("LIVECAPTIONVN_TRACE_YOUTUBE_MEDIA") == "1"
+        && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LIVECAPTIONVN_TRACE"));
+
+    internal static void SaveYouTubeWave(string id, byte[] audio)
+    {
+        if (!CaptureYouTube || !System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-f0-9]{32}-\d+-\d+$")) return;
+        try
+        {
+            string file = Path.GetFullPath(Environment.GetEnvironmentVariable("LIVECAPTIONVN_TRACE")!);
+            string directory = file + ".audio";
+            Directory.CreateDirectory(directory);
+            string name = id + ".wav";
+            File.WriteAllBytes(Path.Combine(directory, name), audio);
+            Mark("youtube_tts_wave_saved", id, new { name });
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+    }
     private static readonly object Gate = new();
     private static readonly long Origin = Stopwatch.GetTimestamp();
     public static void Mark(string stage, string? id = null, object? detail = null)
