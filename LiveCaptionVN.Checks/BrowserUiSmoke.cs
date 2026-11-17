@@ -85,10 +85,16 @@ internal static class BrowserUiSmoke
                     await oldStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
                     await Sample("waiting", 2, true);
                     await oldCanceled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    backend.BlockPlayback = true;
+                    await Until(() => backend.PlaybackStarted.Task.IsCompleted,
+                        () => Sample("active", 2, false, cue with { Id = 1, Observed = 4.9 }));
+                    await Sample("waiting", 3, true);
+                    await backend.PlaybackCanceled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    backend.BlockPlayback = false;
                     backend.Fail = true;
                     var next = new BrowserLiveCue(1, "A new video can still show captions.", 1);
                     Task NextVideo() => Send(new BrowserSnapshot("nextvid1", 2, false, 1, false,
-                        CaptionStatus: "active", SessionId: session, Generation: 3, LiveCaptions: [next]));
+                        CaptionStatus: "active", SessionId: session, Generation: 4, LiveCaptions: [next]));
                     await Until(() => window.CaptionHistory.Any(x => x.Reading == "Lỗi đọc"), NextVideo);
                     if (window.CaptionHistory.Single().English != next.Text)
                         throw new Exception("Old history survived video change or missing translation after TTS failure.");
@@ -97,6 +103,16 @@ internal static class BrowserUiSmoke
                     await Sample("active", 2, false, old);
                     await Task.Delay(300);
                     if (window.CaptionHistory.Count != 1) throw new Exception("An old caption reached the UI after seek/stop.");
+                    session = Guid.NewGuid();
+                    backend.Fail = false;
+                    await Send(new { sessionId = session, started = true });
+                    var again = cue with { Id = 1, Text = "Go go now." };
+                    await Until(() => window.CaptionHistory.Count(x => x.Reading == "Đã đọc") == 2,
+                        () => Sample("active", 1, false, again, again with { Id = 2, Observed = 4.9 }));
+                    if (window.CaptionHistory.Count != 2 || window.CaptionHistory.Any(x => x.English != again.Text)
+                        || backend.Voices.Count != 5)
+                        throw new Exception("Restart must read each fresh cue once, including identical words at distinct times.");
+                    Console.WriteLine("PASS YouTube WPF loopback: seek interrupts active playback; restart reads two identical cues once each.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek cancels pending work, changing video clears history, TTS failure preserves translation, stop ignores old samples.");
                 }
                 catch (Exception ex) { failure = ex; }
@@ -113,12 +129,21 @@ internal static class BrowserUiSmoke
     {
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Voices = new();
         public volatile bool Fail;
+        public volatile bool BlockPlayback;
+        public readonly TaskCompletionSource PlaybackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource PlaybackCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
         {
             Voices.Enqueue(voice);
             if (Fail) throw new UserMessageException("Synthetic TTS failure.");
             return Task.FromResult(new byte[] { 1 });
         }
-        public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
+        public async Task PlayAsync(byte[] audio, CancellationToken token)
+        {
+            if (!BlockPlayback) return;
+            PlaybackStarted.TrySetResult();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            catch (OperationCanceledException) { PlaybackCanceled.TrySetResult(); throw; }
+        }
     }
 }
