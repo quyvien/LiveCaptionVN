@@ -54,13 +54,41 @@ stable.innerText += ' revised late'; await timer();
 rows = []; await timer();
 assert.equal(sent.at(-1).liveCaptions.length, 0);
 
+const rolling = line('We will start start with');
+rows = [rolling]; await timer();
+rolling.innerText = 'We will begin begin with'; await timer();
+rows = [line('begin with the basics.')]; await timer();
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'We will begin begin with the basics.');
+const repeated = [];
+for (const position of [12.8, 12.95]) {
+  video.currentTime = position;
+  rows = [line('Go go now.')]; await timer();
+  rows = []; await timer();
+  repeated.push(sent.at(-1).liveCaptions[0]);
+}
+assert.equal(repeated[0].text, repeated[1].text);
+assert.notEqual(repeated[0].observed, repeated[1].observed);
+assert.notEqual(repeated[0].id, repeated[1].id);
+rows = [line('We should begin with')]; await timer();
+now += 2500; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'We should begin with');
+rows = [line('begin with the basics.')]; await timer();
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'the basics.');
+console.log('PASS extension: rolling overlap, middle-word revision and genuine repeated words/cues');
+
 const cue = { startTime: 13, endTime: 14, text: 'Timed English' };
 video.textTracks = [{ language: 'en', mode: 'showing', activeCues: [], cues: [cue, {startTime: 18, endTime: 20, text:'Future'}] }];
 video.currentTime = 13; video.textTracks[0].activeCues = [cue]; await timer();
 assert.equal(sent.at(-1).liveCaptions.length, 0);
 video.currentTime = 13.55; await timer();
+video.textTracks[0].activeCues = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'Timed English');
+video.textTracks[0].activeCues = [cue]; await timer();
 video.currentTime = 14; video.textTracks[0].activeCues = []; await timer();
-const timed = sent.at(-1).liveCaptions[0];
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+const timed = sent.at(-3).liveCaptions[0];
 assert.equal(timed.start, 13); assert.equal(timed.end, 14); assert.equal(timed.text, 'Timed English');
 const generation = sent.at(-1).generation;
 video.paused = true; video.seeking = true; video.currentTime = 40; await timer();

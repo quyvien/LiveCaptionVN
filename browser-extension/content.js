@@ -2,13 +2,23 @@
 const normalize = text => text.replace(/\s+/g, ' ').trim();
 const english = code => /^en(?:-|$)/i.test(code || '');
 let busy = false, session, previous, visible = [], exact = new Map(), staleLines = [];
+const finishedExact = new Set();
 let segment = 0, outbox = [], generation = Date.now();
 let cluster = [], clusterSince = 0;
 const maxWait = 2400;
+function overlap(left, right) {
+  if (/[.!?]["'”’)]?$/.test(left.text)) return 0;
+  const a = left.text.split(' '), b = right.text.split(' ');
+  const sharedPart = right.parts.some(part => left.parts.includes(part));
+  for (let count = Math.min(a.length, b.length - 1); count >= (sharedPart ? 1 : 2); count--) {
+    if (a.slice(-count).every((word, i) => word === b[i])) return count;
+  }
+  return 0;
+}
 function reset() {
   generation++;
   segment = 0;
-  visible = []; exact.clear(); outbox = []; cluster = [];
+  visible = []; exact.clear(); finishedExact.clear(); outbox = []; cluster = [];
 }
 function add(text, observed, timing = {}) {
   if (text && text.length <= 4000 && outbox.length < 64)
@@ -21,17 +31,25 @@ function observeLines(rows, position, now, playing) {
   let keep = Math.min(visible.length, rows.length);
   while (keep && !visible.slice(-keep).every((line, i) => same(line, rows[i]))) keep--;
   if (!keep && visible.length === 1 && rows.length === 1 && visible[0].node === rows[0].node &&
-      (position - visible[0].observed < 1.25 || rows[0].parts.some(part => visible[0].parts.includes(part)))) {
+      (rows[0].parts.some(part => visible[0].parts.includes(part)) ||
+        !visible[0].final && position - visible[0].observed < 1.25)) {
     // Same rendered line with a recognition correction, including non-prefix edits.
     keep = 1;
   }
-  const departed = visible.slice(0, visible.length - keep).filter(line => !line.final);
+  const departed = visible.slice(0, visible.length - keep);
+  const tail = departed.at(-1);
+  if (!keep && tail && rows.length && position - tail.observed <= 4) {
+    const count = overlap(tail, rows[0]);
+    if (count) rows[0] = { ...rows[0], carried: count };
+  }
   visible = rows.map((row, i) => {
     const old = i < keep ? visible[visible.length - keep + i] : null;
-    return { ...row, observed: old?.observed ?? position, since: old?.since ?? now, final: old?.final ?? false };
+    return { ...row, carried: old?.carried ?? row.carried ?? 0,
+      observed: old?.observed ?? position, since: old?.since ?? now, final: old?.final ?? false };
   });
-  if (departed.length && !cluster.length) clusterSince = departed[0].since;
-  cluster.push(...departed);
+  const unfinished = departed.filter(line => !line.final);
+  if (unfinished.length && !cluster.length) clusterSince = unfinished[0].since;
+  cluster.push(...unfinished);
   const current = visible.filter(line => !line.final);
   if (playing && current.length &&
       (now - (cluster.length ? clusterSince : current[0].since) >= maxWait)) {
@@ -40,7 +58,7 @@ function observeLines(rows, position, now, playing) {
   }
   if (cluster.length && (!rows.length || /[.!?]["'”’)]?$/.test(cluster.at(-1).text) ||
       cluster.some(line => line.final) || now - clusterSince >= maxWait)) {
-    add(cluster.map(line => line.text).join(' '), cluster[0].observed);
+    add(cluster.map(line => line.text.split(' ').slice(line.carried).join(' ')).filter(Boolean).join(' '), cluster[0].observed);
     cluster = [];
   }
 }
@@ -97,10 +115,14 @@ async function sample() {
       for (const cue of active) {
         const text = normalize(cue.getCueAsHTML?.().textContent || cue.text || '');
         const key = JSON.stringify([cue.id, cue.startTime]);
+        if (finishedExact.has(key)) continue;
         next.set(key, { text, observed: exact.get(key)?.observed ?? position, start: cue.startTime, end: cue.endTime });
       }
       for (const [key, cue] of exact) {
-        if (!next.has(key)) add(cue.text, cue.observed, { start: cue.start, end: cue.end });
+        if (!next.has(key)) {
+          finishedExact.add(key);
+          add(cue.text, cue.observed, { start: cue.start, end: cue.end });
+        }
       }
       exact = next;
       if (active.length) captionStatus = 'active';
