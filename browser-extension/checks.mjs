@@ -9,6 +9,7 @@ let timer, watch, enabled = false, available = true, rows = [];
 const line = text => ({ innerText: text, getClientRects: () => [1], querySelectorAll: () => [] });
 const location = { href: 'https://www.youtube.com/watch?v=video123' };
 let now = 0;
+let relayOk = true;
 const context = vm.createContext({ URL, location, performance: { now: () => now }, getComputedStyle: () => ({ visibility: 'visible' }),
   setInterval: callback => { timer = callback; },
   document: {
@@ -20,7 +21,7 @@ const context = vm.createContext({ URL, location, performance: { now: () => now 
     getElementById: () => ({ textContent: JSON.stringify({ id: 'video123', available, language: 'en' }) })
   },
   chrome: { runtime: { onMessage: { addListener: callback => { watch = callback; } },
-    sendMessage: async message => { if (message.state) sent.push(message.state); return { ok: true }; } } } });
+    sendMessage: async message => { if (message.state) sent.push(message.state); return { ok: relayOk }; } } } });
 vm.runInContext(await readFile(new URL('./content.js', import.meta.url), 'utf8'), context);
 await timer(); assert.equal(sent.length, 0);
 watch({ type: 'watch', session: 'test' }); await new Promise(setImmediate);
@@ -52,6 +53,29 @@ now += 2500; await timer();
 assert.equal(sent.at(-1).liveCaptions[0].text, 'A rolling caption');
 stable.innerText += ' revised late'; await timer();
 rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'revised late');
+
+const growing = line('I think');
+rows = [growing]; await timer();
+now += 2500; await timer();
+const prefix = sent.at(-1).liveCaptions[0];
+assert.equal(prefix.text, 'I think');
+growing.innerText = 'I think this will work'; await timer();
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions[0]?.text, 'this will work');
+assert.equal(sent.at(-1).liveCaptions[0]?.continues, prefix.id);
+assert.equal(prefix.observedAgeMs, 2500);
+rows = [line('I think')]; await timer();
+rows[0].innerText = 'I think this will work'; await timer();
+relayOk = false;
+rows = []; await timer();
+const committed = sent.at(-1).liveCaptions[0];
+assert.equal(committed?.text, 'I think this will work');
+assert.equal(committed?.continues, undefined);
+relayOk = true;
+await timer();
+assert.equal(sent.at(-1).liveCaptions[0]?.id, committed.id);
+await timer();
 assert.equal(sent.at(-1).liveCaptions.length, 0);
 
 const rolling = line('We will start start with');
@@ -100,30 +124,53 @@ location.href = 'https://www.youtube.com/watch?v=nextvid1'; await timer();
 assert.equal(sent.at(-1).videoId, 'nextvid1');
 console.log('PASS extension: active cues preserve timing, future cues stay unread, seek and video change propagate');
 
-let listener, removed, connection;
+let listener, removed, updated, connection;
 const fetched = [];
+let mutedInfo = { muted: false }, httpStatus = 200;
+const popup = { url: 'chrome-extension://test/popup.html' };
 const chrome = {
   tabs: { query: async () => [{ id: 7, url: location.href }], sendMessage: async () => {},
-    onRemoved: { addListener: cb => { removed = cb; } }, onUpdated: { addListener() {} } },
-  runtime: { getURL: path => 'chrome-extension://test/' + path, onMessage: { addListener: cb => { listener = cb; } } },
+    get: async () => ({ mutedInfo }),
+    update: async (_, { muted }) => { mutedInfo = { muted, extensionId: 'test' }; return { mutedInfo }; },
+    onRemoved: { addListener: cb => { removed = cb; } }, onUpdated: { addListener: cb => { updated = cb; } } },
+  runtime: { id: 'test', getURL: path => 'chrome-extension://test/' + path, onMessage: { addListener: cb => { listener = cb; } } },
   storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } } }
 };
-const background = vm.createContext({ chrome, AbortSignal, crypto: webcrypto, fetch: async (url, options) => {
-  fetched.push({ url, options }); return { ok: true };
+const background = vm.createContext({ chrome, URL, AbortSignal, crypto: webcrypto, fetch: async (url, options) => {
+  fetched.push({ url, options });
+  const status = JSON.parse(options.body).stopped ? 200 : httpStatus;
+  return { ok: status === 200, status };
 } });
 vm.runInContext(await readFile(new URL('./background.js', import.meta.url), 'utf8'), background);
 const send = (value, sender) => new Promise(resolve => listener(value, sender, resolve));
 const token = 'A'.repeat(48);
 assert.equal((await send({ type: 'configure', token }, { url: 'chrome-extension://test/popup.html' })).ok, true);
+assert.equal(mutedInfo.muted, true);
 assert.equal(JSON.parse(fetched.at(-1).options.body).started, true);
 const state = { type: 'state', session: connection.session, state: { position: 43 } };
 const from = id => ({ tab: { id }, frameId: 0, url: location.href });
 assert.equal((await send(state, from(8))).ok, false);
 assert.equal((await send(state, from(7))).ok, true);
+mutedInfo = { muted: false };
+updated(7, { mutedInfo });
+await send(state, from(7));
+assert.equal(mutedInfo.muted, true);
 assert.equal(fetched.at(-1).url, 'http://127.0.0.1:18765/state');
 assert.equal(fetched.at(-1).options.headers['X-LiveCaption-Token'], token);
 assert.equal(JSON.parse(fetched.at(-1).options.body).position, 43);
 removed(7);
 await send(state, from(7));
 assert.equal(JSON.parse(fetched.at(-1).options.body).stopped, true);
+assert.equal(mutedInfo.muted, false);
+mutedInfo = { muted: true, reason: 'user' };
+await send({ type: 'configure', token }, popup);
+await send({ type: 'disconnect' }, popup);
+assert.equal(mutedInfo.reason, 'user');
+mutedInfo = { muted: false };
+await send({ type: 'configure', token }, popup);
+httpStatus = 410;
+await send({ ...state, session: connection.session }, from(7));
+assert.equal(mutedInfo.muted, false);
+assert.equal(connection, undefined);
+console.log('PASS extension: mute only the paired tab, preserve existing mute, restore on desktop Stop');
 console.log('PASS extension: one-click start, paired tab only, stop on tab close');

@@ -1,6 +1,8 @@
 document.getElementById('connect').onclick = async () => {
   const result = await chrome.runtime.sendMessage({ type: 'configure', token: document.getElementById('token').value.trim().toUpperCase() });
-  document.getElementById('status').textContent = result?.ok ? 'Đã bắt đầu phiên YouTube. Xem phụ đề và trạng thái trong app.' : result?.error || 'Không kết nối được.';
+  document.getElementById('status').textContent = result?.ok && result.muted
+    ? 'Đã tắt tiếng tab YouTube. Giọng Việt phát từ app.'
+    : result?.error || 'Không xác nhận được phiên dịch và trạng thái tắt tiếng.';
 };
 document.getElementById('disconnect').onclick = async () => {
   await chrome.runtime.sendMessage({ type: 'disconnect' });

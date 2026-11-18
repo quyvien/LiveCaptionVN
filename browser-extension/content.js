@@ -20,9 +20,10 @@ function reset() {
   segment = 0;
   visible = []; exact.clear(); finishedExact.clear(); outbox = []; cluster = [];
 }
-function add(text, observed, timing = {}) {
-  if (text && text.length <= 4000 && outbox.length < 64)
-    outbox.push({ id: ++segment, text, observed, ...timing });
+function add(text, observed, observedAt, timing = {}) {
+  if (!text || text.length > 4000 || outbox.length >= 64) return null;
+  outbox.push({ id: ++segment, text, observed, observedAt, ...timing });
+  return segment;
 }
 function observeLines(rows, position, now, playing) {
   // Rolling captions keep some displayed lines and replace/extend the last line.
@@ -44,8 +45,13 @@ function observeLines(rows, position, now, playing) {
   }
   visible = rows.map((row, i) => {
     const old = i < keep ? visible[visible.length - keep + i] : null;
+    if (old?.finalId && row.text.startsWith(old.text + ' ')) {
+      return { ...row, carried: old.text.split(' ').length, continues: old.finalId,
+        observed: position, since: now, final: false };
+    }
     return { ...row, carried: old?.carried ?? row.carried ?? 0,
-      observed: old?.observed ?? position, since: old?.since ?? now, final: old?.final ?? false };
+      observed: old?.observed ?? position, since: old?.since ?? now, final: old?.final ?? false,
+      continues: old?.continues, finalId: old?.finalId };
   });
   const unfinished = departed.filter(line => !line.final);
   if (unfinished.length && !cluster.length) clusterSince = unfinished[0].since;
@@ -58,7 +64,15 @@ function observeLines(rows, position, now, playing) {
   }
   if (cluster.length && (!rows.length || /[.!?]["'”’)]?$/.test(cluster.at(-1).text) ||
       cluster.some(line => line.final) || now - clusterSince >= maxWait)) {
-    add(cluster.map(line => line.text.split(' ').slice(line.carried).join(' ')).filter(Boolean).join(' '), cluster[0].observed);
+    let first = 0;
+    for (let end = 1; end <= cluster.length; end++) {
+      // A continuation must stay associated with its previously finalized segment.
+      if (end < cluster.length && !cluster[end].continues) continue;
+      const group = cluster.slice(first, end);
+      const text = group.map(line => line.text.split(' ').slice(line.carried).join(' ')).filter(Boolean).join(' ');
+      group.at(-1).finalId = add(text, group[0].observed, group[0].since, { continues: group[0].continues });
+      first = end;
+    }
     cluster = [];
   }
 }
@@ -116,12 +130,13 @@ async function sample() {
         const text = normalize(cue.getCueAsHTML?.().textContent || cue.text || '');
         const key = JSON.stringify([cue.id, cue.startTime]);
         if (finishedExact.has(key)) continue;
-        next.set(key, { text, observed: exact.get(key)?.observed ?? position, start: cue.startTime, end: cue.endTime });
+        next.set(key, { text, observed: exact.get(key)?.observed ?? position,
+          observedAt: exact.get(key)?.observedAt ?? now, start: cue.startTime, end: cue.endTime });
       }
       for (const [key, cue] of exact) {
         if (!next.has(key)) {
           finishedExact.add(key);
-          add(cue.text, cue.observed, { start: cue.start, end: cue.end });
+          add(cue.text, cue.observed, cue.observedAt, { start: cue.start, end: cue.end });
         }
       }
       exact = next;
@@ -140,14 +155,15 @@ async function sample() {
   try {
     const response = await chrome.runtime.sendMessage({ type: 'state', session, state: {
       videoId, position, paused, rate: video.playbackRate, seeking: video.seeking,
-      captionStatus, generation, liveCaptions: outbox.slice()
+      captionStatus, generation, liveCaptions: outbox.map(({ observedAt, ...cue }) =>
+        ({ ...cue, observedAgeMs: Math.max(0, now - observedAt) }))
     } });
     if (response?.ok && session === requestSession && generation === sentGeneration) outbox.splice(0, sent);
   } catch { /* The next sample retries unsent finalized captions. */ }
   finally { busy = false; }
 }
 chrome.runtime.onMessage.addListener(message => {
-  if (message.type !== 'watch') return;
+  if (message.type !== 'watch' || message.session === session) return;
   session = message.session;
   previous = null;
   staleLines = [];
