@@ -3,15 +3,14 @@ namespace LiveCaptionVN;
 internal sealed class YouTubeLocalBackend(LocalModels models) : IReadbackAudio, IAsyncDisposable
 {
     private readonly LocalWorker translation = new(models, "translate");
-    private readonly LocalWorker speech = new(models, "synthesize");
+    private readonly VieNeuReadbackAudio speech = new(models);
     private readonly CancellationTokenSource lifetime = new();
-    private Task? translationReady, speechReady;
+    private Task? translationReady;
 
     public async Task WarmUpAsync(bool reading)
     {
         translationReady ??= translation.StartAsync(lifetime.Token);
-        if (reading) speechReady ??= speech.StartAsync(lifetime.Token);
-        await Task.WhenAll(translationReady, speechReady ?? Task.CompletedTask).ConfigureAwait(false);
+        await Task.WhenAll(translationReady, reading ? speech.WarmUpAsync() : Task.CompletedTask).ConfigureAwait(false);
     }
 
     public async Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
@@ -23,13 +22,8 @@ internal sealed class YouTubeLocalBackend(LocalModels models) : IReadbackAudio, 
             ? text : throw new UserMessageException("OPUS-MT trả về bản dịch trống.");
     }
 
-    public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
-    {
-        speechReady ??= speech.StartAsync(lifetime.Token);
-        await speechReady.WaitAsync(token).ConfigureAwait(false);
-        using var response = await speech.RequestAsync("synthesize", text, token).ConfigureAwait(false);
-        return response.RootElement.GetProperty("wav").GetBytesFromBase64();
-    }
+    public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
+        => speech.SynthesizeAsync(text, voice, token);
 
     public Task PlayAsync(byte[] audio, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(audio, token);
 
@@ -38,9 +32,8 @@ internal sealed class YouTubeLocalBackend(LocalModels models) : IReadbackAudio, 
     public async ValueTask DisposeAsync()
     {
         Abort();
-        foreach (var startup in new[] { translationReady, speechReady })
-            if (startup is not null)
-                try { await startup.ConfigureAwait(false); } catch { /* Startup errors are reported to the caller. */ }
+        if (translationReady is not null)
+            try { await translationReady.ConfigureAwait(false); } catch { /* Startup errors are reported to the caller. */ }
         await translation.DisposeAsync();
         await speech.DisposeAsync();
         lifetime.Dispose();

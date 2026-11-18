@@ -26,7 +26,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     public override async Task StartAsync()
     {
         models.Validate();
-        Describe("Đang nạp Whisper, NLLB-200 và Piper trên CPU; không cần khóa API…");
+        Describe("Đang nạp Whisper và NLLB-200 trên CPU; không cần khóa API…");
         speech.Load(models);
         cancellation.Token.ThrowIfCancellationRequested();
         worker = new LocalWorker(models);
@@ -80,7 +80,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         audio = new LoopbackAudio();
         audio.Level += Meter; audio.Failed += ReportFailure; audio.Pcm += OnPcm;
         string source = await audio.StartAsync(exclude).ConfigureAwait(false);
-        Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn → Piper • trên máy");
+        Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn • trên máy");
     }
     private void OnPcm(byte[] pcm) { if (!firstPcm) { firstPcm = true; Diagnostics.Mark("pcm_first"); } if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
     private async Task StopAudioAsync()
@@ -98,7 +98,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
             await StopAudioAsync().ConfigureAwait(false);
             string reason = ex is UserMessageException ? ex.Message : $"Windows không mở được process loopback (0x{ex.HResult:X8}).";
             await StartAudioAsync(false).ConfigureAwait(false);
-            return "Không bật đọc trên máy: " + reason + " Giữ phụ đề; không phát Piper để tránh thu lại tiếng đọc.";
+            return "Không bật đọc trên máy: " + reason + " Giữ phụ đề; không phát giọng để tránh thu lại tiếng đọc.";
         }
     }
     public override async Task<string?> PrepareReadingAsync()

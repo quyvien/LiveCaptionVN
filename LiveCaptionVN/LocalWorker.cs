@@ -46,14 +46,14 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
                 ? "Không nạp được NLLB/Piper. Kiểm tra model và chạy lại scripts/Setup-LocalMode.ps1."
                 : $"Không nạp được {(youtubeOperation == "translate" ? "OPUS-MT" : "VieNeu-TTS")}. Chạy scripts/Setup-YouTubeLocal.ps1.");
     }
-    public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token)
+    public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null)
     {
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
             if (process is null || process.HasExited) throw new UserMessageException("Runtime trên máy đã dừng. Bấm Bắt đầu để mở phiên mới.");
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text })).ConfigureAwait(false);
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice })).ConfigureAwait(false);
             // Drain the reply even when a single TTS request is canceled. Killing the
             // shared worker on mute would also interrupt subtitle translation.
             string? line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
@@ -88,7 +88,7 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
     }
 }
 
-public sealed class PiperReadbackAudio(LocalWorker worker) : IReadbackAudio
+public sealed class PiperReadbackAudio(LocalWorker worker) : ITempoReadbackAudio
 {
     public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
     {
@@ -96,4 +96,5 @@ public sealed class PiperReadbackAudio(LocalWorker worker) : IReadbackAudio
         return Convert.FromBase64String(response.RootElement.GetProperty("wav").GetString()!);
     }
     public Task PlayAsync(byte[] pcm, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(pcm, token);
+    public Task PlayAsync(byte[] pcm, double tempo, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(pcm, tempo, token);
 }

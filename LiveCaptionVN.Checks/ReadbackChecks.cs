@@ -78,14 +78,54 @@ internal static class ReadbackChecks
         check(queue.Count == 0 && fake.Played.IsEmpty && !reader.Enqueue(Final("after-failure"), AzureReadbackAudio.HoaiMy), "TTS failure clears playback and suspends reader only");
         await reader.StopAsync();
         check(messages.Any(x => x.Contains("Phụ đề tiếp tục")), "TTS error is reported without raw SDK or credential details");
+
+        fake = new FakeReadbackAudio();
+        reader = new SpeechReadback(fake, localTempo: () => 0);
+        reader.Enqueue(Final("first"), "local");
+        reader.Enqueue(Final("second"), "local");
+        reader.Enqueue(Final("third"), "local");
+        reader.Start();
+        await Until(() => fake.Played.Count == 1 && fake.Synthesized.Count == 2);
+        check(fake.Tempos.Single() == 1.25 && fake.Played.Single() == "first",
+            "Local readback prepares one next cue during playback and increases tempo when two cues wait");
+        fake.Release();
+        await Until(() => fake.Played.Count == 2 && fake.Synthesized.Count == 3);
+        fake.Release();
+        await Until(() => fake.Played.Count == 3);
+        check(fake.Played.SequenceEqual(["first", "second", "third"]) && fake.MaxActive == 1 && fake.Tempos.Last() == 1,
+            "Pipelined audio keeps FIFO and returns to natural tempo when caught up");
+        await reader.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+        int calls = 0;
+        fake = new FakeReadbackAudio
+        {
+            OnSynthesize = token => Interlocked.Increment(ref calls) == 1 ? Task.CompletedTask : Task.Delay(Timeout.Infinite, token)
+        };
+        reader = new SpeechReadback(fake, localTempo: () => 1.15);
+        reader.Enqueue(Final("playing"), "local");
+        reader.Enqueue(Final("preparing"), "local");
+        reader.Start();
+        await Until(() => fake.Played.Count == 1 && fake.Synthesized.Count == 2);
+        await reader.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        check(fake.PlayCanceled && fake.SynthesisCanceled && fake.Played.Count == 1 && fake.Tempos.Single() == 1.15,
+            "Stop cancels both concurrent stages, without playing the prefetched cue");
+
+        const int sampleRate = 48000;
+        var sine = Enumerable.Range(0, sampleRate).Select(i => (float)Math.Sin(2 * Math.PI * 220 * i / sampleRate)).ToArray();
+        var compressed = SpeechTempo.Compress(sine, sampleRate, 1.25, default);
+        int crossings = compressed.Zip(compressed.Skip(1)).Count(pair => pair.First <= 0 && pair.Second > 0);
+        double frequency = crossings * sampleRate / (double)compressed.Length;
+        check(compressed.Length == 38400 && Math.Abs(frequency - 220) < 3,
+            "Waveform overlap shortens speech-rate audio by 20% at 1.25x and preserves a 220 Hz test tone");
     }
 }
 
-internal sealed class FakeReadbackAudio : IReadbackAudio
+internal sealed class FakeReadbackAudio : ITempoReadbackAudio
 {
     public ConcurrentQueue<string> Synthesized { get; } = new();
     public ConcurrentQueue<string> Played { get; } = new();
     public ConcurrentQueue<string> Voices { get; } = new();
+    public ConcurrentQueue<double> Tempos { get; } = new();
     private readonly Channel<bool> releases = Channel.CreateUnbounded<bool>();
     public Func<CancellationToken, Task>? OnSynthesize { get; init; }
     public bool ThrowOnSynthesis { get; set; }
@@ -111,5 +151,10 @@ internal sealed class FakeReadbackAudio : IReadbackAudio
         try { await releases.Reader.ReadAsync(token); }
         catch (OperationCanceledException) { PlayCanceled = true; throw; }
         finally { Interlocked.Decrement(ref Active); }
+    }
+    public Task PlayAsync(byte[] pcm, double tempo, CancellationToken token)
+    {
+        Tempos.Enqueue(tempo);
+        return PlayAsync(pcm, token);
     }
 }

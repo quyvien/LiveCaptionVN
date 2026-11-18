@@ -44,7 +44,7 @@ def load_translation():
         text = re.sub(r"\bAPI latency\b", "API response delay", text, flags=re.I)
         return {"text": translate_subtitle(text, translate, preserve_numbers=True)}
 
-    return run
+    return lambda request: run(request["text"].strip())
 
 
 def load_voice():
@@ -54,10 +54,20 @@ def load_voice():
     path = root / "models" / "vieneu-v3-turbo"
     tts = Vieneu(mode="v3turbo", device="cpu", backend="onnx",
                  backbone_repo=str(path), onnx_dir=str(path / "onnx_update"), threads=4)
-    voice = tts.get_preset_voice("Xuân Vĩnh")
+    voices = {name: tts.get_preset_voice(name) for name in ("Xuân Vĩnh", "Quỳnh Anh")}
 
-    def synthesize(text):
-        audio = tts.infer(text, voice=voice)
+    def synthesize(request):
+        text = " ".join(request["text"].split())
+        if not any(char.isalnum() for char in text):
+            raise ValueError("No speakable text.")
+        # A live cue often ends at a wrap or comma. Give the model a closed phrase.
+        text = text.rstrip(" ,;:")
+        if text[-1].isalnum():
+            text += "."
+        voice = voices.get(request.get("voice") or "Xuân Vĩnh")
+        if voice is None:
+            raise ValueError("Unknown preset voice.")
+        audio = tts.infer(text, voice=voice, temperature=0.65)
         buffer = io.BytesIO()
         soundfile.write(buffer, audio, tts.sample_rate, format="WAV", subtype="PCM_16")
         return {"wav": base64.b64encode(buffer.getvalue()).decode("ascii")}
@@ -78,7 +88,7 @@ with contextlib.redirect_stdout(sys.stderr):
             request = json.loads(line)
             if request["op"] != operation:
                 raise ValueError("Wrong worker operation.")
-            reply(run(request["text"].strip()))
+            reply(run(request))
         except Exception:
             traceback.print_exc()
             reply({"error": "Local inference failed."})

@@ -42,6 +42,12 @@ public sealed class VideoWindow : Window
     private long browserRevision;
     private BrowserDub? browserDub;
     private YouTubeLocalBackend? youtubeLocal;
+    private readonly ComboBox youtubeVoice = new()
+    {
+        ItemsSource = new[] { VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
+        SelectedIndex = 0, Visibility = Visibility.Collapsed, MinWidth = 100,
+        Margin = new Thickness(4), ToolTip = "Giọng đọc YouTube trên máy"
+    };
     private long playRequest;
     private Task? shutdownTask;
     private readonly Dictionary<string, string> readingStates = [];
@@ -78,6 +84,7 @@ public sealed class VideoWindow : Window
         Add("Chuyển sang trực tiếp", () => _ = UseLiveAsync());
         Add("Phụ đề nổi", ShowOverlay);
         tools.Children.Add(read);
+        tools.Children.Add(youtubeVoice);
         var speeds = new ComboBox { Width = 75, Margin = new Thickness(4), ItemsSource = new[] { .5, .75, 1, 1.25, 1.5, 2 }, SelectedItem = 1d };
         speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên YouTube; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); };
         tools.Children.Add(speeds);
@@ -90,7 +97,15 @@ public sealed class VideoWindow : Window
         var template = new DataTemplate(typeof(CaptionLine));
         var container = new FrameworkElementFactory(typeof(StackPanel));
         foreach (var property in new[] { "Time", "English", "Vietnamese", "Reading" })
-        { var text = new FrameworkElementFactory(typeof(TextBlock)); text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(property)); text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); container.AppendChild(text); }
+        {
+            var text = new FrameworkElementFactory(typeof(TextBlock));
+            var binding = new System.Windows.Data.Binding(property);
+            if (property == "English") binding.StringFormat = "Anh: {0}";
+            if (property == "Vietnamese") binding.StringFormat = "Việt: {0}";
+            text.SetBinding(TextBlock.TextProperty, binding);
+            text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            container.AppendChild(text);
+        }
         template.VisualTree = container; history.ItemTemplate = template; bottom.Children.Add(history);
         var center = new StackPanel(); root.Children.Add(center); center.Children.Add(media); center.Children.Add(seek); center.Children.Add(english); center.Children.Add(vietnamese);
         media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
@@ -121,6 +136,7 @@ public sealed class VideoWindow : Window
     internal void OpenLocalFile(string path)
     {
         EndBrowser(); Pause(); browserMode = false; browserId = ""; manualSrt = false;
+        youtubeVoice.Visibility = Visibility.Collapsed;
         media.Source = new Uri(Path.GetFullPath(path)); media.Pause(); media.Position = TimeSpan.Zero; previousPosition = 0;
         sourceStatus.Text = path;
         LoadSource([]);
@@ -256,6 +272,7 @@ public sealed class VideoWindow : Window
     internal void ConnectBrowser()
     {
         EndBrowser(); Pause(); browserMode = true; manualSrt = false; browserId = ""; LoadSource([]);
+        youtubeVoice.Visibility = Visibility.Visible;
         if (bridge is null)
         {
             var candidate = new BrowserBridge();
@@ -277,7 +294,7 @@ public sealed class VideoWindow : Window
             LoadSource([]);
             status.Text = "";
             if (browserDub is null) PrepareBrowser();
-            else status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo (Xuân Vĩnh)";
+            else status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
             if (youtubeLocal is { } backend) _ = WarmBrowserAsync(backend);
             return;
         }
@@ -319,11 +336,12 @@ public sealed class VideoWindow : Window
                 cue.End ?? cue.Observed, cue.Text);
             bool duplicate = cue.Id <= lastLiveCue;
             Diagnostics.Mark("youtube_cc_received", item.Id, new { videoId = snapshot.VideoId,
-                snapshot.Position, cue.Observed, cue.Start, cue.End, duplicate });
+                snapshot.Position, snapshot.Rate, cue.Observed, cue.Start, cue.End, cue.ObservedAgeMs, duplicate });
             if (duplicate) continue;
             lastLiveCue = cue.Id;
-            Diagnostics.Mark("youtube_cc_final", item.Id, Diagnostics.CaptureYouTube ? new { english = cue.Text } : null);
-            browserDub?.Add(item, DateTimeOffset.UtcNow);
+            Diagnostics.Mark("youtube_cc_final", item.Id, new { english = Diagnostics.CaptureYouTube ? cue.Text : null, cue.Continues });
+            string? continues = cue.Continues is long prefixId ? $"{browserSession:N}-{browserGeneration}-{prefixId}" : null;
+            browserDub?.Add(item, DateTimeOffset.UtcNow, continues);
         }
     }
     private void PrepareBrowser()
@@ -331,7 +349,7 @@ public sealed class VideoWindow : Window
         try
         {
             var (translate, audio) = createBrowserBackend();
-            status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo (Xuân Vĩnh)";
+            status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
             browserDub = new BrowserDub(translate, audio,
                 update =>
                 {
@@ -345,7 +363,7 @@ public sealed class VideoWindow : Window
                     long revision = Interlocked.Read(ref browserRevision);
                     Ui(() => { if (revision == browserRevision && browserSession != Guid.Empty) status.Text = text; });
                 },
-                () => "Xuân Vĩnh");
+                () => (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice);
         }
         catch (Exception ex)
         {
@@ -371,6 +389,7 @@ public sealed class VideoWindow : Window
     private void EndBrowser()
     {
         if (browserSession == Guid.Empty) return;
+        bridge?.EndSession(browserSession);
         browserSession = Guid.Empty; browser = null; lastLiveCue = 0;
         ResetBrowserCaptions();
         browserDub?.SetPlayback(false, read.IsChecked == true);

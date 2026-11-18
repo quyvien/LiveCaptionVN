@@ -51,11 +51,19 @@ internal static class LocalSmoke
         }
         using (var afterMute = await worker.RequestAsync("translate", "The video is still playing.", timeout.Token))
             if (string.IsNullOrWhiteSpace(afterMute.RootElement.GetProperty("text").GetString())) throw new Exception("Translation after mute failed.");
-        double? cancelMs = null;
+        double? cancelMs = null, normalPlaybackSeconds = null, fastPlaybackSeconds = null;
         if (play)
         {
+            watch.Restart();
+            await MemoryAudioPlayer.PlayWaveAsync(wav, timeout.Token);
+            normalPlaybackSeconds = watch.Elapsed.TotalSeconds;
+            watch.Restart();
+            await MemoryAudioPlayer.PlayWaveAsync(wav, 1.25, timeout.Token);
+            fastPlaybackSeconds = watch.Elapsed.TotalSeconds;
+            if (fastPlaybackSeconds >= normalPlaybackSeconds)
+                throw new Exception("Expected accelerated playback to complete sooner.");
             using var stop = new CancellationTokenSource();
-            Task playback = MemoryAudioPlayer.PlayWaveAsync(wav, stop.Token);
+            Task playback = MemoryAudioPlayer.PlayWaveAsync(wav, 1.25, stop.Token);
             await Task.Delay(700);
             watch.Restart(); stop.Cancel();
             try { await playback.WaitAsync(TimeSpan.FromSeconds(2)); } catch (OperationCanceledException) { }
@@ -71,7 +79,7 @@ internal static class LocalSmoke
         var report = new { sample = Path.GetFileName(samplePath), english, vietnamese, loadSeconds, asrSeconds,
             translationSeconds = translation.RootElement.GetProperty("seconds").GetDouble(),
             synthesisSeconds = synthesis.RootElement.GetProperty("seconds").GetDouble(), duration, peak, wavPath,
-            playbackCancelMilliseconds = cancelMs, mutedSynthesisCanceled, translationAfterMute = true,
+            normalPlaybackSeconds, fastPlaybackSeconds, playbackCancelMilliseconds = cancelMs, mutedSynthesisCanceled, translationAfterMute = true,
             workerAbortedDuringTranslation = aborted, workerStopMs, noAzureKeys = true, liveYouTubeTested = false };
         string json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         await File.WriteAllTextAsync(Path.Combine(artifacts, "result.json"), json);

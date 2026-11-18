@@ -25,7 +25,7 @@ internal static class BrowserUiSmoke
                         try { await Task.Delay(Timeout.Infinite, token); }
                         catch (OperationCanceledException) { oldCanceled.TrySetResult(); throw; }
                     }
-                    return "Bản dịch thử: " + cue.English;
+                    return cue.English == "Go go now." ? "rất, rất quan trọng" : "Bản dịch thử: " + cue.English;
                 }, backend));
                 try
                 {
@@ -34,11 +34,12 @@ internal static class BrowserUiSmoke
                     using var http = new HttpClient();
                     http.DefaultRequestHeaders.Add("X-LiveCaption-Token", window.BrowserToken);
                     var session = Guid.NewGuid();
-                    async Task Send(object value)
+                    async Task Send(object value, System.Net.HttpStatusCode expected = System.Net.HttpStatusCode.OK)
                     {
                         using var body = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
                         using var response = await http.PostAsync("http://127.0.0.1:18765/state", body);
-                        response.EnsureSuccessStatusCode();
+                        if (response.StatusCode != expected)
+                            throw new Exception($"HTTP {response.StatusCode}; expected {expected}.");
                     }
                     async Task Until(Func<bool> predicate, Func<Task>? heartbeat = null)
                     {
@@ -71,8 +72,16 @@ internal static class BrowserUiSmoke
                         var row = window.CaptionHistory.Single(x => x.English == cue.Text);
                         if (!new[] { "John Smith", "Codex", "Claude", "25" }.All(row.Vietnamese.Contains))
                             throw new Exception("Missing name or number in OPUS-MT output.");
+                        cue = cue with { Id = 4, Text = "Claude Code, Gemini CLI," };
+                        await Until(() => window.CaptionHistory.Any(x => x.English == cue.Text && x.Reading == "Đã đọc"),
+                            () => Sample("active", 1, false, cue));
+                        var names = window.CaptionHistory.Single(x => x.English == cue.Text).Vietnamese;
+                        if (!new[] { "Claude Code", "Gemini CLI" }.All(name =>
+                            System.Text.RegularExpressions.Regex.Matches(names, name).Count == 1))
+                            throw new Exception("The terminology sample should contain each name once.");
                         Console.WriteLine("PASS YouTube WPF loopback: OPUS-MT real translation and VieNeu-TTS real playback completed.");
                         Console.WriteLine(row.Vietnamese);
+                        Console.WriteLine(names);
                         return;
                     }
                     await Until(() => window.CaptionHistory.Any(x => x.Reading == "Đã đọc"), () => Sample("active", 1, false, cue));
@@ -100,7 +109,8 @@ internal static class BrowserUiSmoke
                         throw new Exception("Old history survived video change or missing translation after TTS failure.");
                     await Send(new { sessionId = session, stopped = true });
                     await window.StopAsync();
-                    await Sample("active", 2, false, old);
+                    await Send(new BrowserSnapshot("video123", 5, false, 1, false, SessionId: session,
+                        Generation: 2, LiveCaptions: [old]), System.Net.HttpStatusCode.Gone);
                     await Task.Delay(300);
                     if (window.CaptionHistory.Count != 1) throw new Exception("An old caption reached the UI after seek/stop.");
                     session = Guid.NewGuid();
@@ -110,8 +120,27 @@ internal static class BrowserUiSmoke
                     await Until(() => window.CaptionHistory.Count(x => x.Reading == "Đã đọc") == 2,
                         () => Sample("active", 1, false, again, again with { Id = 2, Observed = 4.9 }));
                     if (window.CaptionHistory.Count != 2 || window.CaptionHistory.Any(x => x.English != again.Text)
-                        || backend.Voices.Count != 5)
+                        || backend.Voices.Count != 5 || !backend.Spoken.TakeLast(2).All(text => text == "rất, rất quan trọng"))
                         throw new Exception("Restart must read each fresh cue once, including identical words at distinct times.");
+                    var prefix = new BrowserLiveCue(3, "I think", 5);
+                    var continuation = new BrowserLiveCue(4, "this will work", 5.2, Continues: 3);
+                    backend.BlockNextSynthesis();
+                    await Sample("active", 1, false, prefix);
+                    await backend.SynthesisStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    await Sample("active", 1, false, prefix, continuation);
+                    await Until(() => window.CaptionHistory.Any(x => x.English == "I think this will work"));
+                    backend.ReleaseSynthesis();
+                    await Until(() => window.CaptionHistory.Any(x => x.English == "I think this will work" && x.Reading == "Đã đọc"));
+                    if (backend.Spoken.Where(x => x.Contains("I think")).Single() != "Bản dịch thử: I think this will work")
+                        throw new Exception("A prefetched prefix must be replaced by the complete sentence.");
+
+                    await Until(() => window.CaptionHistory.Any(x => x.English == "I think" && x.Reading == "Đã đọc"),
+                        () => Sample("active", 2, false, prefix with { Id = 1 }));
+                    await Until(() => window.CaptionHistory.Any(x => x.English == "this will work" && x.Reading == "Đã đọc"),
+                        () => Sample("active", 2, false, continuation with { Id = 2, Continues = 1 }));
+                    if (!backend.Spoken.TakeLast(2).SequenceEqual(["Bản dịch thử: I think", "Bản dịch thử: this will work"]))
+                        throw new Exception("When the prefix was played, only its continuation should play.");
+                    Console.WriteLine("PASS YouTube WPF loopback: CC continuation replaces an unheard prefix and only reads new words after playback.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek interrupts active playback; restart reads two identical cues once each.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek cancels pending work, changing video clears history, TTS failure preserves translation, stop ignores old samples.");
                 }
@@ -128,18 +157,30 @@ internal static class BrowserUiSmoke
     private sealed class FakeYouTubeAudio : IReadbackAudio
     {
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Voices = new();
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Spoken = new();
         public volatile bool Fail;
         public volatile bool BlockPlayback;
         public readonly TaskCompletionSource PlaybackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource PlaybackCanceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
+        private TaskCompletionSource? synthesisGate;
+        public readonly TaskCompletionSource SynthesisStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void BlockNextSynthesis() => synthesisGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void ReleaseSynthesis() => synthesisGate?.TrySetResult();
+        public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
         {
             Voices.Enqueue(voice);
             if (Fail) throw new UserMessageException("Synthetic TTS failure.");
-            return Task.FromResult(new byte[] { 1 });
+            if (synthesisGate is { } gate)
+            {
+                SynthesisStarted.TrySetResult();
+                await gate.Task.WaitAsync(token);
+                synthesisGate = null;
+            }
+            return Encoding.UTF8.GetBytes(text);
         }
         public async Task PlayAsync(byte[] audio, CancellationToken token)
         {
+            Spoken.Enqueue(Encoding.UTF8.GetString(audio));
             if (!BlockPlayback) return;
             PlaybackStarted.TrySetResult();
             try { await Task.Delay(Timeout.Infinite, token); }

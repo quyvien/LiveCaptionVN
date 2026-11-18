@@ -9,7 +9,8 @@ using System.Text.RegularExpressions;
 namespace LiveCaptionVN;
 
 public sealed record BrowserCue(double Start, double End, string Text);
-public sealed record BrowserLiveCue(long Id, string Text, double Observed, double? Start = null, double? End = null);
+public sealed record BrowserLiveCue(long Id, string Text, double Observed, double? Start = null, double? End = null,
+    long? Continues = null, double? ObservedAgeMs = null);
 public sealed record BrowserSnapshot(string VideoId, double Position, bool Paused, double Rate, bool Seeking,
     BrowserCue[]? Captions = null, string? CaptionStatus = null, Guid SessionId = default, bool Started = false,
     bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null);
@@ -20,8 +21,10 @@ public sealed class BrowserBridge : IAsyncDisposable
     private readonly TcpListener listener = new(IPAddress.Loopback, 18765);
     private readonly CancellationTokenSource cancellation = new();
     private Task? loop;
+    private string? endedSession;
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     public event Action<BrowserSnapshot>? Snapshot;
+    internal void EndSession(Guid id) => Volatile.Write(ref endedSession, id.ToString("N"));
     public void Start()
     {
         listener.ExclusiveAddressUse = true;
@@ -65,7 +68,12 @@ public sealed class BrowserBridge : IAsyncDisposable
             var body = new byte[length];
             await stream.ReadExactlyAsync(body, token).ConfigureAwait(false);
             var state = JsonSerializer.Deserialize<BrowserSnapshot>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (state is not null && IsValid(state)) { Snapshot?.Invoke(state); status = 200; }
+            if (state is not null && IsValid(state))
+            {
+                if (!state.Started && !state.Stopped && state.SessionId.ToString("N") == Volatile.Read(ref endedSession))
+                    status = 410;
+                else { Snapshot?.Invoke(state); status = 200; }
+            }
             else status = 400;
         }
         byte[] response = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Result\r\nContent-Length: 2\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{{}}");
@@ -84,7 +92,9 @@ public sealed class BrowserBridge : IAsyncDisposable
             && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000))
         && state.Generation >= 0 && (state.LiveCaptions is null ||
             state.SessionId != Guid.Empty && state.LiveCaptions.Length <= 64 && state.LiveCaptions.All(x =>
-                x is not null && x.Id > 0 && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000
+                x is not null && x.Id > 0 && (x.Continues is null || x.Continues > 0 && x.Continues < x.Id)
+                && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000
+                && (x.ObservedAgeMs is null || x.ObservedAgeMs is >= 0 and <= 604800000)
                 && double.IsFinite(x.Observed) && x.Observed is >= 0 and <= 604800
                 && (x.Start is null && x.End is null || x.Start is >= 0 && x.End is <= 604800 && x.End > x.Start)));
     }

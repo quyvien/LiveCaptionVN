@@ -44,11 +44,15 @@ internal static class UiSmoke
                         }
                     }
                     Assert(window.Title == "LiveCaptionVN" && mode.SelectedIndex == 3 && start.IsEnabled && !stop.IsEnabled, "Window defaults to local dubbing without starting capture");
-                    Assert(Control<CheckBox>("ReadCheck").IsChecked == true && (Control<ComboBox>("VoiceBox").SelectedItem as ComboBoxItem)?.Tag as string == "piper-vi_VN-vais1000-medium", "Local mode defaults to Piper and requires no Azure key");
+                    var localVoice = Control<ComboBox>("LocalVoiceBox");
+                    string expectedVoice = VieNeuReadbackAudio.IsInstalled(LocalModels.Discover())
+                        ? VieNeuReadbackAudio.DefaultVoice : "piper-vi_VN-vais1000-medium";
+                    Assert(Control<CheckBox>("ReadCheck").IsChecked == true && (localVoice.SelectedItem as ComboBoxItem)?.Tag as string == expectedVoice,
+                        "Local mode prefers installed VieNeu and keeps Piper available without Azure keys");
                     Assert(Control<ComboBoxItem>("AzureModeItem").Visibility == Visibility.Collapsed && !Control<ComboBoxItem>("AzureModeItem").IsEnabled,
                         "Unconfigured Azure option is hidden and disabled in normal UI");
-                    Assert(Control<ComboBox>("VoiceBox").Visibility == Visibility.Collapsed && Control<TextBlock>("LocalVoiceText").Visibility == Visibility.Visible,
-                        "Local UI shows Piper without unavailable Azure voice selector");
+                    Assert(Control<ComboBox>("VoiceBox").Visibility == Visibility.Collapsed && localVoice.Visibility == Visibility.Visible &&
+                        localVoice.Items.Count == 3, "Local UI offers two VieNeu presets and Piper");
                     var floating = new CaptionOverlay(() => { });
                     floating.Show(); floating.Update("Hello", "Xin chào");
                     Assert(floating.Topmost && floating.IsVisible && floating.Title.Contains("Phụ đề nổi"), "Floating bilingual window opens pinned without audio capture");
@@ -146,6 +150,20 @@ internal static class UiSmoke
                     window.Close();
                     await Until(() => !window.IsVisible);
                     Assert(fakes[3].StopCount == 1, "Window close releases active fake capture/cloud session");
+
+                    var localOutput = new FakeReadbackAudio();
+                    var localSession = new FakeSession();
+                    window = new MainWindow(_ => localSession, () => localOutput);
+                    window.Show();
+                    Control<ComboBox>("LocalVoiceBox").SelectedIndex = 1;
+                    Control<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => Control<TextBlock>("ReadingText").Text.StartsWith("Đọc bản dịch bật"));
+                    localSession.SendCaption(new("local-selected", "Hello", "Xin chào.", true));
+                    await Until(() => localOutput.Played.Count == 1);
+                    Assert(localOutput.Voices.Single() == VieNeuReadbackAudio.FemaleVoice,
+                        "Local dubbing sends new captions to the selected Quỳnh Anh preset");
+                    window.Close();
+                    await Until(() => !window.IsVisible);
 
                     var speechOutputs = new List<FakeReadbackAudio>();
                     var speechSession = new FakeSession();
