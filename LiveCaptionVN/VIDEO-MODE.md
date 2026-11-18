@@ -30,7 +30,7 @@ Chế độ mặc định vẫn là **Lồng tiếng trên máy**, Whisper.net �
 7. Giọng chỉ được phát trong cửa sổ mốc nguồn, kết thúc tại cuối đoạn hoặc khi đoạn kế tiếp bắt đầu. Nếu quá dài, ngắt và ghi “Cắt giọng”; chưa có bản dịch kịp thì “Bỏ đọc”. Có thể nghe thiếu phần cuối; không coi đây là đọc đủ mà không có độ trễ.
 8. **Dừng** ngắt âm thanh, dừng video và giải phóng worker; Bắt đầu sẽ nạp lại. Đóng cửa sổ video giải phóng player, backend và kết nối trình duyệt.
 
-Không thêm tự giảm âm lượng tiếng gốc trong phiên bản này. Vì vậy không có thay đổi âm lượng Windows/trình duyệt cần khôi phục. Điều chỉnh âm lượng nguồn thủ công nếu cần; chế độ trực tiếp vẫn phải nhận được tiếng nguồn.
+Chế độ video cục bộ giữ âm lượng nguồn. Chế độ phiên dịch trực tiếp vẫn cần âm thanh nguồn để nhận dạng.
 
 ## YouTube qua tiện ích Chrome/Edge
 
@@ -38,7 +38,9 @@ Không thêm tự giảm âm lượng tiếng gốc trong phiên bản này. Vì
 2. Mở video tại `https://www.youtube.com/watch?v=...` hoặc Shorts. Tải lại tab sau khi cài tiện ích.
 3. Trong app, mở **Xem video + SRT / YouTube → Kết nối YouTube → Chép mã ghép nối**.
 4. Mở popup tiện ích trên tab muốn xem, dán mã và bấm **Dịch video này** một lần. Chọn CC tiếng Anh trên YouTube. Nếu CC đang tắt thì app tự tiếp tục khi bạn bật. Khi CC bật và chưa có lời, app hiển thị **Đang chờ phụ đề**.
-5. App dùng OPUS-MT và VieNeu-TTS v3 Turbo trên máy. Tải model một lần bằng `powershell -ExecutionPolicy Bypass -File .\scripts\Setup-YouTubeLocal.ps1` từ thư mục repo. Tiện ích giữ mốc TextTrack nếu có. Với chữ trên player, tiện ích gửi vị trí quan sát, gộp các dòng cuộn và chốt khi hết cụm hoặc đến hạn 2,4 giây trong lúc phát. Bật **Đọc bản dịch** để nghe giọng dựng sẵn Xuân Vĩnh.
+
+   Tiện ích tắt tiếng gốc của tab trong phiên. Khi bấm **Dừng**, ngắt kết nối hoặc rời video, tiếng của tab được khôi phục nếu tiện ích đã tắt tiếng cho phiên đó.
+5. App dùng OPUS-MT và VieNeu-TTS v3 Turbo trên máy. Tải model một lần bằng `powershell -ExecutionPolicy Bypass -File .\scripts\Setup-YouTubeLocal.ps1` từ thư mục repo. Tiện ích giữ mốc TextTrack nếu có. Với chữ trên player, tiện ích gửi vị trí quan sát, gộp các dòng cuộn và chốt khi hết cụm hoặc đến hạn 2,4 giây trong lúc phát. Bật **Đọc bản dịch**, rồi chọn **Xuân Vĩnh** hoặc **Quỳnh Anh** trong cửa sổ video. Giọng mới áp dụng cho các đoạn được đưa vào hàng đọc sau khi chọn.
 6. Tua, đổi video, đóng tab hoặc bấm **Dừng** sẽ bỏ hàng cũ. Tạm dừng YouTube ngắt giọng đang phát. Để mở lại sau khi bấm **Dừng**, bấm **Dịch video này** trong tiện ích.
 7. Nếu muốn dùng SRT, chọn **Mở SRT tiếng Anh** sau khi app hiển thị đúng video ID, rồi bấm **Chuẩn bị**. Đổi video sẽ bỏ SRT đã gắn.
 
@@ -100,5 +102,18 @@ nhiều lần nhận vì retry. `youtube_translation_final` ghi bản dịch và
 `youtube_tts_wave_saved` chỉ tới WAV để nghe riêng. Nếu lỗi xuất hiện, ghi lại URL,
 khoảng thời gian (kèm vài giây trước khi nghe lặp), tốc độ, câu tiếng Anh và từ
 tiếng Việt bị lặp. Dùng âm thanh bản ghi Windows để đo thời điểm thực sự nghe.
+
+Extension 0.4.4 gửi quan hệ `continues` khi một dòng đã chốt được nối dài.
+Nếu phần trước chưa bắt đầu phát, app dùng câu đầy đủ và bỏ tiếng của phần
+cũ. Nếu đã bắt đầu, app chỉ đọc phần nối. Trace `youtube_translate_request`
+ghi phần tiếng Anh thực sự đưa vào bộ dịch khi bật lưu chữ.
+
+Để đo gần đúng khi thiếu bản ghi âm, lấy `playback_request.seconds` trừ
+`youtube_cc_received.seconds` của lần nhận đầu. Đây là thời gian xử lý desktop.
+Cộng thêm `ObservedAgeMs / 1000` để ước lượng thời gian từ lúc extension thấy
+CC đến lúc app gọi phát. Phép cộng này chưa gồm thời gian chuyển tiếp HTTP và
+thiết bị phát. Với cue có `Start` và video phát liên tục, dùng
+`(Position - Start) / Rate` cộng thời gian xử lý desktop để ước lượng từ mốc
+video. Với CC từ DOM, `Observed` chỉ là mốc lần đầu thấy chữ.
 
 Thư mục log phải có sẵn. Mốc `seconds` dùng một nguồn Stopwatch trong app C#. Trace mặc định chỉ ghi siêu dữ liệu. Dùng bản ghi Windows để xác định lúc chữ thực sự xuất hiện và âm thanh bắt đầu nghe được. Khi so trước/sau, giữ cùng cấu hình trace và ghi âm để tải đo tương đương.

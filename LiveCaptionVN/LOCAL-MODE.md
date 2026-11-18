@@ -1,4 +1,4 @@
-# Lồng tiếng trên máy: Whisper.net → NLLB-200 → Piper
+# Lồng tiếng trên máy: Whisper.net → NLLB-200 → VieNeu hoặc Piper
 
 Chế độ này xử lý trên Windows, không đọc `SPEECH_KEY`, `SPEECH_REGION` hoặc khóa API khác. Cần Internet để cài thư viện/tải model **một lần**; sau đó suy luận dùng file tại máy, không gọi Azure hoặc Hugging Face. Model không được tự tải trong lúc bấm Bắt đầu.
 
@@ -10,7 +10,11 @@ Các runtime và model đã được tải trong workspace này, đã thử suy 
 dotnet run --project "D:\Phien-dich-truc-tiep\LiveCaptionVN\LiveCaptionVN.csproj" --configuration Release
 ```
 
-Mặc định chọn **Lồng tiếng trên máy (không khóa API)**, bật Đọc bản dịch và dùng **Piper • vais1000 medium**. Mở YouTube tiếng Anh rồi bấm **Bắt đầu** một lần. Đợi nạp model; lần đầu đo được khoảng 15 giây trên CPU máy phát triển. Sau đó nghe/dịch theo từng đoạn, không cần bấm tiếp. **Tắt giọng đọc** chỉ dừng đọc; **Dừng** dừng cả nguồn thu, xử lý và phát.
+Mặc định chọn **Lồng tiếng trên máy (không khóa API)** và bật **Đọc bản dịch**. Chọn **VieNeu • Xuân Vĩnh**, **VieNeu • Quỳnh Anh** hoặc **Piper • vais1000 medium** cạnh nút đọc. Khi có sẵn model và runtime VieNeu, app ưu tiên Xuân Vĩnh. Nếu chưa có, app mặc định Piper và có thể cài hai giọng VieNeu bằng `scripts/Setup-YouTubeLocal.ps1`. Mở video tiếng Anh rồi bấm **Bắt đầu** một lần. **Tắt giọng đọc** chỉ dừng đọc. **Dừng** dừng cả nguồn thu, xử lý và phát.
+
+**Tự bắt kịp** là tốc độ mặc định. Câu đang đọc giữ tốc độ đã chọn lúc bắt đầu. Câu tiếp theo tự dùng 1×, 1,15× hoặc 1,25× tùy số đoạn chờ, hoặc dùng tốc độ cố định trong danh sách. App rút ngắn WAV bằng cách ghép chồng các cửa sổ sóng tương đồng ở cùng tần số lấy mẫu để giữ cao độ. Trong lúc phát, app có thể tổng hợp trước một đoạn kế tiếp. Các đoạn vẫn phát lần lượt, và đoạn quá hạn có thể bị bỏ đọc trong khi phụ đề đã chốt còn trong lịch sử.
+
+Tham khảo kỹ thuật giữ cao độ: [Verhelst và Roelands, WSOLA cho tiếng nói](https://www.isca-archive.org/eurospeech_1993/roelands93_eurospeech.html).
 
 Azure và giọng Hoài My/Nam Minh hiện được **ẩn khỏi giao diện thường**, nhưng toàn bộ mã và tài liệu được giữ lại. Khi đã cấu hình và muốn dùng lại, thêm `-- --azure` vào lệnh chạy hoặc dùng script Azure riêng `Start-LiveCaptionVN.ps1`. Chạy bình thường và tác vụ Run Task mặc định của VS Code không hỏi khóa. Có thể chạy với `-- --mock` để mở chế độ mô phỏng đã tắt đọc.
 
