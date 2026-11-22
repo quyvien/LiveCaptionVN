@@ -6,8 +6,10 @@ const finishedExact = new Set();
 let segment = 0, outbox = [], generation = Date.now();
 let cluster = [], clusterSince = 0;
 const maxWait = 2400;
+const sentenceStability = 480;
+const endsSentence = text => /[.!?]["'”’)]?$/.test(text);
 function overlap(left, right) {
-  if (/[.!?]["'”’)]?$/.test(left.text)) return 0;
+  if (endsSentence(left.text)) return 0;
   const a = left.text.split(' '), b = right.text.split(' ');
   const sharedPart = right.parts.some(part => left.parts.includes(part));
   for (let count = Math.min(a.length, b.length - 1); count >= (sharedPart ? 1 : 2); count--) {
@@ -47,22 +49,25 @@ function observeLines(rows, position, now, playing) {
     const old = i < keep ? visible[visible.length - keep + i] : null;
     if (old?.finalId && row.text.startsWith(old.text + ' ')) {
       return { ...row, carried: old.text.split(' ').length, continues: old.finalId,
-        observed: position, since: now, final: false };
+        observed: position, since: now, changed: now, final: false };
     }
     return { ...row, carried: old?.carried ?? row.carried ?? 0,
       observed: old?.observed ?? position, since: old?.since ?? now, final: old?.final ?? false,
+      changed: row.text === old?.text ? old.changed : now,
       continues: old?.continues, finalId: old?.finalId };
   });
   const unfinished = departed.filter(line => !line.final);
   if (unfinished.length && !cluster.length) clusterSince = unfinished[0].since;
   cluster.push(...unfinished);
   const current = visible.filter(line => !line.final);
+  const stableSentence = current.length && endsSentence(current.at(-1).text) &&
+    current.every(line => now - line.changed >= sentenceStability);
   if (playing && current.length &&
-      (now - (cluster.length ? clusterSince : current[0].since) >= maxWait)) {
+      (stableSentence || now - (cluster.length ? clusterSince : current[0].since) >= maxWait)) {
     cluster.push(...current);
     current.forEach(line => { line.final = true; });
   }
-  if (cluster.length && (!rows.length || /[.!?]["'”’)]?$/.test(cluster.at(-1).text) ||
+  if (cluster.length && (!rows.length || endsSentence(cluster.at(-1).text) ||
       cluster.some(line => line.final) || now - clusterSince >= maxWait)) {
     let first = 0;
     for (let end = 1; end <= cluster.length; end++) {
@@ -104,12 +109,14 @@ async function sample() {
     '.ytp-caption-window-container .caption-window', '.ytp-caption-window-container .ytp-caption-segment',
     '.ytp-caption-window-container'];
   let rows = [];
-  for (const selector of selectors) {
-    rows = Array.from(document.querySelectorAll(selector))
-    .filter(node => !video.ended && node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
-    .map(node => ({ node, parts: Array.from(node.querySelectorAll('.ytp-caption-segment')),
-      text: normalize(node.innerText || '') })).filter(row => row.text);
-    if (rows.length) break;
+  if (!track) {
+    for (const selector of selectors) {
+      rows = Array.from(document.querySelectorAll(selector))
+        .filter(node => !video.ended && node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
+        .map(node => ({ node, parts: Array.from(node.querySelectorAll('.ytp-caption-segment')),
+          text: normalize(node.innerText || '') })).filter(row => row.text);
+      if (rows.length) break;
+    }
   }
   if (staleLines.length && rows.length === staleLines.length &&
       rows.every((row, i) => row.node === staleLines[i].node && row.text === staleLines[i].text))

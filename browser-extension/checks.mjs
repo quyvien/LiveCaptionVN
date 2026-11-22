@@ -102,6 +102,22 @@ rows = []; await timer();
 assert.equal(sent.at(-1).liveCaptions[0].text, 'the basics.');
 console.log('PASS extension: rolling overlap, middle-word revision and genuine repeated words/cues');
 
+const completed = line('She can hear it.');
+rows = [completed]; await timer();
+now += 400; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+completed.innerText = 'We can hear it.'; await timer();
+now += 479; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+now += 1; await timer();
+assert.equal(sent.at(-1).liveCaptions[0].text, 'We can hear it.');
+assert.equal(sent.at(-1).liveCaptions[0].observedAgeMs, 880);
+await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+rows = []; await timer();
+assert.equal(sent.at(-1).liveCaptions.length, 0);
+console.log('PASS extension: punctuated CC finalizes after 480ms without changes and is relayed only once');
+
 const cue = { startTime: 13, endTime: 14, text: 'Timed English' };
 video.textTracks = [{ language: 'en', mode: 'showing', activeCues: [], cues: [cue, {startTime: 18, endTime: 20, text:'Future'}] }];
 video.currentTime = 13; video.textTracks[0].activeCues = [cue]; await timer();
