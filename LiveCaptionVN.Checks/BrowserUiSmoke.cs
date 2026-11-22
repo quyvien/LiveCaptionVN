@@ -64,7 +64,7 @@ internal static class BrowserUiSmoke
                     if (real)
                     {
                         // Wait for both first-time model loads, then use a fresh playback epoch.
-                        await Until(() => window.CaptionHistory.Any(x => x.Reading is "Đã đọc" or "Bỏ đọc • tổng hợp quá lâu"),
+                        await Until(() => window.CaptionHistory.Any(x => x.Reading == "Đã đọc" || x.Reading.StartsWith("Bỏ đọc", StringComparison.Ordinal)),
                             () => Sample("active", 1, false, cue));
                         cue = cue with { Id = 3, Text = "John Smith used Codex and Claude to review 25 changes." };
                         await Until(() => window.CaptionHistory.Any(x => x.English == cue.Text && x.Reading == "Đã đọc"),
@@ -97,8 +97,16 @@ internal static class BrowserUiSmoke
                     backend.BlockPlayback = true;
                     await Until(() => backend.PlaybackStarted.Task.IsCompleted,
                         () => Sample("active", 2, false, cue with { Id = 1, Observed = 4.9 }));
+                    int spokenBeforeSeek = backend.Spoken.Count;
+                    int createdBeforeNext = backend.Voices.Count;
+                    await Sample("active", 2, false, new BrowserLiveCue(2, "Audio for the next caption.", 5));
+                    await Until(() => backend.Voices.Count == createdBeforeNext + 1);
+                    if (backend.Spoken.Count != spokenBeforeSeek)
+                        throw new Exception("Prefetch should synthesize the next cue while playback remains serial.");
                     await Sample("waiting", 3, true);
                     await backend.PlaybackCanceled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    if (backend.Spoken.Count != spokenBeforeSeek)
+                        throw new Exception("Seeking must discard the prefetched cue.");
                     backend.BlockPlayback = false;
                     backend.Fail = true;
                     var next = new BrowserLiveCue(1, "A new video can still show captions.", 1);
@@ -117,10 +125,11 @@ internal static class BrowserUiSmoke
                     backend.Fail = false;
                     await Send(new { sessionId = session, started = true });
                     var again = cue with { Id = 1, Text = "Go go now." };
+                    int voiceRequests = backend.Voices.Count;
                     await Until(() => window.CaptionHistory.Count(x => x.Reading == "Đã đọc") == 2,
                         () => Sample("active", 1, false, again, again with { Id = 2, Observed = 4.9 }));
                     if (window.CaptionHistory.Count != 2 || window.CaptionHistory.Any(x => x.English != again.Text)
-                        || backend.Voices.Count != 5 || !backend.Spoken.TakeLast(2).All(text => text == "rất, rất quan trọng"))
+                        || backend.Voices.Count != voiceRequests + 2 || !backend.Spoken.TakeLast(2).All(text => text == "rất, rất quan trọng"))
                         throw new Exception("Restart must read each fresh cue once, including identical words at distinct times.");
                     var prefix = new BrowserLiveCue(3, "I think", 5);
                     var continuation = new BrowserLiveCue(4, "this will work", 5.2, Continues: 3);
@@ -141,7 +150,7 @@ internal static class BrowserUiSmoke
                     if (!backend.Spoken.TakeLast(2).SequenceEqual(["Bản dịch thử: I think", "Bản dịch thử: this will work"]))
                         throw new Exception("When the prefix was played, only its continuation should play.");
                     Console.WriteLine("PASS YouTube WPF loopback: CC continuation replaces an unheard prefix and only reads new words after playback.");
-                    Console.WriteLine("PASS YouTube WPF loopback: seek interrupts active playback; restart reads two identical cues once each.");
+                    Console.WriteLine("PASS YouTube WPF loopback: synthesis prefetches during playback; seek cancels current and prefetched audio; restart reads two identical cues once each.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek cancels pending work, changing video clears history, TTS failure preserves translation, stop ignores old samples.");
                 }
                 catch (Exception ex) { failure = ex; }

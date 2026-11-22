@@ -122,7 +122,7 @@ internal sealed class BrowserDub(
                     if (speech is null)
                     {
                         var current = new SpeechReadback(audio, clock: () => DateTimeOffset.UtcNow, traceYouTube: true,
-                            beforePlayback: TryStartPlayback, beforeSynthesis: id => !IsReplaced(id));
+                            localTempo: () => 0, beforePlayback: TryStartPlayback, beforeSynthesis: id => !IsReplaced(id));
                         current.Progress += (id, text) =>
                         {
                             if (text.StartsWith("Bỏ đọc", StringComparison.Ordinal))

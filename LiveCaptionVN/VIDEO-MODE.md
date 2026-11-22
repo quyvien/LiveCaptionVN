@@ -41,7 +41,7 @@ Chế độ video cục bộ giữ âm lượng nguồn. Chế độ phiên dị
 
    Tiện ích tắt tiếng gốc của tab trong phiên. Khi bấm **Dừng**, ngắt kết nối hoặc rời video, tiếng của tab được khôi phục nếu tiện ích đã tắt tiếng cho phiên đó.
 5. App dùng OPUS-MT và VieNeu-TTS v3 Turbo trên máy. Tải model một lần bằng `powershell -ExecutionPolicy Bypass -File .\scripts\Setup-YouTubeLocal.ps1` từ thư mục repo. Tiện ích giữ mốc TextTrack nếu có. Với chữ trên player, tiện ích gửi vị trí quan sát, gộp các dòng cuộn và chốt khi hết cụm hoặc đến hạn 2,4 giây trong lúc phát. Bật **Đọc bản dịch**, rồi chọn **Xuân Vĩnh** hoặc **Quỳnh Anh** trong cửa sổ video. Giọng mới áp dụng cho các đoạn được đưa vào hàng đọc sau khi chọn.
-6. Tua, đổi video, đóng tab hoặc bấm **Dừng** sẽ bỏ hàng cũ. Tạm dừng YouTube ngắt giọng đang phát. Để mở lại sau khi bấm **Dừng**, bấm **Dịch video này** trong tiện ích.
+6. Khi đang đọc một đoạn, app có thể tạo giọng sẵn cho đoạn kế tiếp. Giọng Việt tự dùng 1×, 1,15× hoặc 1,25× tùy số đoạn chờ. Tua, đổi video, đóng tab hoặc bấm **Dừng** sẽ bỏ hàng cũ. Tạm dừng YouTube ngắt giọng đang phát. Để mở lại sau khi bấm **Dừng**, bấm **Dịch video này** trong tiện ích.
 7. Nếu muốn dùng SRT, chọn **Mở SRT tiếng Anh** sau khi app hiển thị đúng video ID, rồi bấm **Chuẩn bị**. Đổi video sẽ bỏ SRT đã gắn.
 
 Để cập nhật tiện ích đã cài, bấm **Tải lại** trên thẻ LiveCaptionVN ở trang quản lý tiện ích, rồi tải lại tab YouTube và ghép lại bằng mã của app bản mới.

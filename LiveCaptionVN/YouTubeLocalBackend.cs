@@ -1,6 +1,6 @@
 namespace LiveCaptionVN;
 
-internal sealed class YouTubeLocalBackend(LocalModels models) : IReadbackAudio, IAsyncDisposable
+internal sealed class YouTubeLocalBackend(LocalModels models) : ITempoReadbackAudio, IAsyncDisposable
 {
     private readonly LocalWorker translation = new(models, "translate");
     private readonly VieNeuReadbackAudio speech = new(models);
@@ -25,7 +25,8 @@ internal sealed class YouTubeLocalBackend(LocalModels models) : IReadbackAudio, 
     public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
         => speech.SynthesizeAsync(text, voice, token);
 
-    public Task PlayAsync(byte[] audio, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(audio, token);
+    public Task PlayAsync(byte[] audio, CancellationToken token) => speech.PlayAsync(audio, token);
+    public Task PlayAsync(byte[] audio, double tempo, CancellationToken token) => speech.PlayAsync(audio, tempo, token);
 
     public void Abort() { lifetime.Cancel(); translation.Abort(); speech.Abort(); }
 

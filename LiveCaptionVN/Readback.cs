@@ -139,6 +139,12 @@ public sealed class SpeechReadback
                     active = null;
                     continue;
                 }
+                if (beforePlayback is not null && !beforePlayback(active))
+                {
+                    Progress?.Invoke(active, "Đã thay bằng phụ đề cập nhật");
+                    active = null;
+                    continue;
+                }
                 double tempo = localTempo!();
                 if (tempo == 0) tempo = waiting >= 2 ? 1.25 : waiting == 1 ? 1.15 : 1;
                 Progress?.Invoke(active, "Đang đọc");
@@ -188,11 +194,20 @@ public sealed class SpeechReadback
                             break;
                         }
                         preparing = item!.Id;
+                        if (beforeSynthesis is not null && !beforeSynthesis(preparing))
+                        {
+                            Progress?.Invoke(preparing, "Đã thay bằng phụ đề cập nhật");
+                            preparing = null;
+                            slot.Release();
+                            continue;
+                        }
                         Progress?.Invoke(preparing, "Đang tạo giọng");
-                        Diagnostics.Mark("tts_request", preparing);
+                        Diagnostics.Mark("tts_request", preparing,
+                            traceYouTube && Diagnostics.CaptureYouTube ? new { text = item.Text } : null);
                         var bytes = await audio.SynthesizeAsync(item.Text, item.Voice, token).ConfigureAwait(false);
-                        token.ThrowIfCancellationRequested();
                         Diagnostics.Mark("tts_audio_complete", preparing);
+                        if (traceYouTube) Diagnostics.SaveYouTubeWave(preparing, bytes);
+                        token.ThrowIfCancellationRequested();
                         await ready.Writer.WriteAsync((item, bytes), token).ConfigureAwait(false);
                         preparing = null;
                     }
