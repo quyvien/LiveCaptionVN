@@ -16,11 +16,11 @@ from subtitle_translation import translate_subtitle
 def reply(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
 
-try:
+
+def load_translation(root):
     import torch
     from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
-    from piper import PiperVoice
-    root = pathlib.Path(sys.argv[1])
+
     torch.set_num_threads(max(1, min(6, (os.cpu_count() or 4) - 2)))
     model_path = root / "models" / "nllb-200-distilled-600M"
     tokenizer = AutoTokenizer.from_pretrained(str(model_path), src_lang="eng_Latn", local_files_only=True)
@@ -28,7 +28,6 @@ try:
     # CPU-only dynamic int8 for Linear layers; embeddings remain in floating point.
     # Same NLLB checkpoint, lower memory/compute demand for this personal prototype.
     model = torch.ao.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
-    voice = PiperVoice.load(str(root / "models" / "piper" / "vi_VN-vais1000-medium.onnx"))
     target_language = tokenizer.convert_tokens_to_ids("vie_Latn")
 
     def translate(text):
@@ -38,21 +37,35 @@ try:
                                     max_new_tokens=256, num_beams=3)
         return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
 
+    return lambda text: {"text": translate_subtitle(text, translate)}
+
+
+def load_synthesis(root):
+    from piper import PiperVoice
+
+    voice = PiperVoice.load(str(root / "models" / "piper" / "vi_VN-vais1000-medium.onnx"))
+
+    def synthesize(text):
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as output:
+            voice.synthesize_wav(text, output)
+        return {"wav": base64.b64encode(audio.getvalue()).decode("ascii")}
+
+    return synthesize
+
+
+try:
+    root = pathlib.Path(sys.argv[1])
+    loaders = {"translate": load_translation, "synthesize": load_synthesis}
+    operations = sys.argv[2:] or loaders
+    handlers = {op: loaders[op](root) for op in operations}
     reply({"ready": True})
     for line in sys.stdin:
-        request = json.loads(line)
         started = time.perf_counter()
         try:
-            text = request["text"].strip()
-            if request["op"] == "translate":
-                reply({"text": translate_subtitle(text, translate), "seconds": time.perf_counter() - started})
-            elif request["op"] == "synthesize":
-                audio = io.BytesIO()
-                with wave.open(audio, "wb") as output:
-                    voice.synthesize_wav(text, output)
-                reply({"wav": base64.b64encode(audio.getvalue()).decode("ascii"), "seconds": time.perf_counter() - started})
-            else:
-                reply({"error": "Unknown local operation"})
+            request = json.loads(line)
+            result = handlers[request["op"]](request["text"].strip())
+            reply({**result, "seconds": time.perf_counter() - started})
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply({"error": "Local inference failed; check runtime and model files."})

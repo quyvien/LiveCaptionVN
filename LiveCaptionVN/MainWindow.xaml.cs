@@ -150,8 +150,11 @@ public partial class MainWindow : Window
             CaptionSession created = createSession(mode);
             created.ReadbackRequested = ReadCheck.IsChecked == true;
             session = created;
-            if (created is LocalSession && builtInAudio && created.ReadbackRequested && SelectedVoice() != PiperVoice)
-                _ = WarmLocalSpeechAsync(localSpeech ??= new VieNeuReadbackAudio(LocalModels.Discover()));
+            if (created is LocalSession local && builtInAudio && created.ReadbackRequested)
+            {
+                if (SelectedVoice() == PiperVoice) _ = local.GetPiperAudio();
+                else _ = WarmLocalSpeechAsync(localSpeech ??= new VieNeuReadbackAudio(LocalModels.Discover()));
+            }
             Action<CaptionUpdate> onCaption = value => OnUi(id, () =>
             {
                 bool newFinal = captions.Apply(value);
@@ -280,7 +283,7 @@ public partial class MainWindow : Window
     private IReadbackAudio CreateReadbackAudio()
     {
         if (session is not LocalSession local) return new AzureReadbackAudio(session?.SpeechSettings);
-        if (SelectedVoice() == PiperVoice) return new PiperReadbackAudio(local.Worker);
+        if (SelectedVoice() == PiperVoice) return local.GetPiperAudio();
         return localSpeech ??= new VieNeuReadbackAudio(LocalModels.Discover());
     }
 

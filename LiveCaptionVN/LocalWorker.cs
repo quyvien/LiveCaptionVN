@@ -1,22 +1,52 @@
 using System.Diagnostics;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
 namespace LiveCaptionVN;
 
-public sealed class LocalWorker(LocalModels models, string? youtubeOperation = null) : IAsyncDisposable
+internal enum LocalWorkerMode { Video, LiveTranslation, Piper, YouTubeTranslation, VieNeu }
+
+public sealed class LocalWorker : IAsyncDisposable
 {
+    private readonly LocalModels models;
+    private readonly LocalWorkerMode mode;
+    private readonly string modelName;
     private Process? process;
     private readonly SemaphoreSlim gate = new(1, 1);
     private Task? errors;
+
+    public LocalWorker(LocalModels models, string? youtubeOperation = null) : this(models, youtubeOperation switch
+    {
+        null => LocalWorkerMode.Video,
+        "translate" => LocalWorkerMode.YouTubeTranslation,
+        "synthesize" => LocalWorkerMode.VieNeu,
+        _ => throw new ArgumentOutOfRangeException(nameof(youtubeOperation))
+    }) { }
+
+    internal LocalWorker(LocalModels models, LocalWorkerMode mode)
+    {
+        this.models = models;
+        this.mode = mode;
+        modelName = mode switch
+        {
+            LocalWorkerMode.LiveTranslation => "NLLB",
+            LocalWorkerMode.Piper => "Piper",
+            LocalWorkerMode.YouTubeTranslation => "OPUS-MT",
+            LocalWorkerMode.VieNeu => "VieNeu-TTS",
+            _ => "NLLB/Piper"
+        };
+    }
+
     public async Task StartAsync(CancellationToken token)
     {
-        string python = youtubeOperation is null ? models.Python : System.IO.Path.Combine(models.Root,
+        bool youtubeRuntime = mode is LocalWorkerMode.YouTubeTranslation or LocalWorkerMode.VieNeu;
+        string python = !youtubeRuntime ? models.Python : Path.Combine(models.Root,
             ".local-runtime", "youtube", "Scripts", "python.exe");
-        if (youtubeOperation is null) models.Validate();
-        else if (!System.IO.File.Exists(python) ||
-                 !System.IO.Directory.Exists(System.IO.Path.Combine(models.Root, "models",
-                     youtubeOperation == "translate" ? "opus-mt-en-vi" : "vieneu-v3-turbo")))
+        if (!youtubeRuntime) models.Validate();
+        else if (!File.Exists(python) ||
+                 !Directory.Exists(Path.Combine(models.Root, "models",
+                     mode == LocalWorkerMode.YouTubeTranslation ? "opus-mt-en-vi" : "vieneu-v3-turbo")))
             throw new UserMessageException("Thiếu model YouTube hoặc Python. Chạy scripts/Setup-YouTubeLocal.ps1.");
         var info = new ProcessStartInfo(python)
         {
@@ -25,15 +55,16 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = models.Root
         };
-        string script = youtubeOperation is null ? models.Worker : System.IO.Path.Combine(models.Root, "local", "youtube_worker.py");
+        string script = !youtubeRuntime ? models.Worker : Path.Combine(models.Root, "local", "youtube_worker.py");
         foreach (string arg in new[] { "-u", script, models.Root }) info.ArgumentList.Add(arg);
-        if (youtubeOperation is not null) info.ArgumentList.Add(youtubeOperation);
+        if (mode != LocalWorkerMode.Video)
+            info.ArgumentList.Add(mode is LocalWorkerMode.LiveTranslation or LocalWorkerMode.YouTubeTranslation ? "translate" : "synthesize");
         info.Environment["PYTHONUTF8"] = "1";
         info.Environment["HF_HUB_OFFLINE"] = "1";
         info.Environment["TRANSFORMERS_OFFLINE"] = "1";
         info.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
-        if (youtubeOperation is not null)
-            info.Environment["HF_HUB_CACHE"] = System.IO.Path.Combine(models.Root, "models", "youtube-hf");
+        if (youtubeRuntime)
+            info.Environment["HF_HUB_CACHE"] = Path.Combine(models.Root, "models", "youtube-hf");
         info.Environment.Remove("SPEECH_KEY"); info.Environment.Remove("SPEECH_REGION"); info.Environment.Remove("HF_TOKEN");
         process = Process.Start(info) ?? throw new UserMessageException("Không mở được runtime Python trên máy.");
         // Drain stderr without writing user text/audio or model traces to disk.
@@ -42,9 +73,7 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
         string? ready = await process.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(120), token).ConfigureAwait(false);
         using var result = JsonDocument.Parse(ready ?? "{}");
         if (!result.RootElement.TryGetProperty("ready", out var ok) || !ok.GetBoolean())
-            throw new UserMessageException(youtubeOperation is null
-                ? "Không nạp được NLLB/Piper. Kiểm tra model và chạy lại scripts/Setup-LocalMode.ps1."
-                : $"Không nạp được {(youtubeOperation == "translate" ? "OPUS-MT" : "VieNeu-TTS")}. Chạy scripts/Setup-YouTubeLocal.ps1.");
+            throw new UserMessageException($"Không nạp được {modelName}. Chạy scripts/{(youtubeRuntime ? "Setup-YouTubeLocal.ps1" : "Setup-LocalMode.ps1")}.");
     }
     public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null)
     {
@@ -54,17 +83,14 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
             token.ThrowIfCancellationRequested();
             if (process is null || process.HasExited) throw new UserMessageException("Runtime trên máy đã dừng. Bấm Bắt đầu để mở phiên mới.");
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice })).ConfigureAwait(false);
-            // Drain the reply even when a single TTS request is canceled. Killing the
-            // shared worker on mute would also interrupt subtitle translation.
+            // Drain canceled replies so the next request reads its own response.
             string? line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var response = JsonDocument.Parse(line ?? "{}");
             if (response.RootElement.TryGetProperty("error", out _) || line is null)
             {
                 response.Dispose();
-                throw new UserMessageException(youtubeOperation is null
-                    ? "Xử lý NLLB/Piper trên máy thất bại. Kiểm tra runtime và model."
-                    : $"Xử lý {(youtubeOperation == "translate" ? "OPUS-MT" : "VieNeu-TTS")} thất bại. Kiểm tra runtime và model.");
+                throw new UserMessageException($"Xử lý {modelName} trên máy thất bại. Kiểm tra runtime và model.");
             }
             return response;
         }
@@ -88,12 +114,24 @@ public sealed class LocalWorker(LocalModels models, string? youtubeOperation = n
     }
 }
 
-public sealed class PiperReadbackAudio(LocalWorker worker) : ITempoReadbackAudio
+public sealed class PiperReadbackAudio : ITempoReadbackAudio
 {
+    private readonly LocalWorker worker;
+    private readonly Task ready;
+
+    public PiperReadbackAudio(LocalWorker worker) : this(worker, Task.CompletedTask) { }
+
+    internal PiperReadbackAudio(LocalWorker worker, Task ready)
+    {
+        this.worker = worker;
+        this.ready = ready;
+    }
+
     public async Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
     {
+        await ready.WaitAsync(token).ConfigureAwait(false);
         using var response = await worker.RequestAsync("synthesize", text, token).ConfigureAwait(false);
-        return Convert.FromBase64String(response.RootElement.GetProperty("wav").GetString()!);
+        return response.RootElement.GetProperty("wav").GetBytesFromBase64();
     }
     public Task PlayAsync(byte[] pcm, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(pcm, token);
     public Task PlayAsync(byte[] pcm, double tempo, CancellationToken token) => MemoryAudioPlayer.PlayWaveAsync(pcm, tempo, token);

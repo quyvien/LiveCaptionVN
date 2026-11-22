@@ -74,9 +74,9 @@ Nếu thiếu file, app liệt kê **đường dẫn cụ thể** còn thiếu v
 - `LocalSegmenter` dùng năng lượng âm thanh, giữ 200 ms đầu đệm và chốt đoạn sau 360 ms im lặng hoặc khi đoạn đạt 4 giây. Whisper nhận 120 ms đuôi âm thanh ở đoạn chốt theo im lặng. Âm thanh thu chỉ ở RAM. Kênh nhận dạng tối đa hai đoạn chờ và bỏ đoạn cũ khi quá tải. Biên 4 giây có thể cắt ngang từ hoặc câu nói liên tục.
 - Whisper.net có thể nhận dạng đoạn kế tiếp khi NLLB đang dịch. App hiện tiếng Anh tạm trong khi dịch đoạn tương ứng, giữ đúng thứ tự. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
 - NLLB CPU dùng dynamic INT8 cho các lớp Linear để giảm thời gian và bộ nhớ; vẫn dùng checkpoint distilled 600M. Chất lượng có thể thay đổi so với FP32. Không tuyên bố độ chính xác dựa trên một mẫu. Đầu vào tối đa 256 token cho mỗi đoạn.
-- Một Python worker giữ NLLB/Piper trong RAM và nhận lệnh JSON qua stdin/stdout, không mở HTTP server/cổng mạng. Hai tác vụ này chạy tuần tự; Whisper ở tiến trình C#. Worker dùng `local_files_only` và biến offline, không dùng endpoint dịch vụ.
+- NLLB và giọng đọc dùng các tiến trình Python riêng. Khi đang tạo giọng, NLLB vẫn có thể dịch đoạn tiếp theo. Piper chỉ nạp khi được chọn để đọc. Các worker nhận lệnh JSON qua stdin/stdout, chạy offline và không mở cổng mạng. Whisper chạy trong tiến trình C#.
 - Giọng chờ tối đa 3 đoạn, bỏ đoạn cũ hoặc quá 8 giây; tất cả câu **đã chốt** vẫn giữ trong lịch sử RAM. Đoạn bị bỏ trước nhận dạng vì quá tải không thể có trong lịch sử.
-- Tắt đọc hủy playback và hàng đợi; nếu Piper đang tổng hợp, trả lời của nó được nhận rồi bỏ để không phá giao thức dịch dùng chung. Phụ đề tiếp tục. Dừng/đóng app hủy Whisper, dừng thu, kết thúc Python worker cùng tiến trình con và hủy bộ phát trong app.
+- Tắt đọc hủy playback và hàng đợi. Nếu giọng đang được tổng hợp, worker đọc bỏ phản hồi đó để giữ giao thức đồng bộ. Phụ đề tiếp tục. Dừng/đóng app hủy Whisper, dừng thu, kết thúc các worker Python và hủy bộ phát trong app.
 
 Đây là xử lý theo đoạn, không phải dịch đồng thời từng từ. Độ trễ còn gồm thời gian gom đoạn, suy luận, cạnh tranh CPU và hàng đợi. Nhạc nền có thể kích hoạt bộ phát hiện năng lượng và gây chép sai/hallucination; nên thử video lời rõ, ít nhạc. Có thể dùng CPU khi chưa cài CUDA dù máy có GPU. Không tự tải CUDA hay thay driver trong bản này.
 

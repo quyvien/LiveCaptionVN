@@ -16,24 +16,34 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     }, dropped => Diagnostics.Mark("asr_dropped_before_recognition", dropped.Id));
     private LoopbackAudio? audio;
     private LocalWorker? worker;
+    private LocalWorker? piper;
+    private Task? piperReady;
     private Task? inference;
     private int stopRequested;
     private int failed;
     private bool disposed;
     private string? initialIsolationFailure;
     private bool firstPcm;
-    public LocalWorker Worker => worker ?? throw new UserMessageException("Model trên máy chưa sẵn sàng.");
     public override async Task StartAsync()
     {
         models.Validate();
         Describe("Đang nạp Whisper và NLLB-200 trên CPU; không cần khóa API…");
-        worker = new LocalWorker(models);
-        await Task.WhenAll(Task.Run(() => speech.Load(models), cancellation.Token), worker.StartAsync(cancellation.Token)).ConfigureAwait(false);
+        var translation = worker = new LocalWorker(models, LocalWorkerMode.LiveTranslation);
+        await Task.WhenAll(Task.Run(() => speech.Load(models), cancellation.Token), translation.StartAsync(cancellation.Token)).ConfigureAwait(false);
         cancellation.Token.ThrowIfCancellationRequested();
         segmenter.Segment += OnSegment;
-        inference = Task.Run(ProcessChunksAsync);
+        inference = Task.Run(() => ProcessChunksAsync(translation));
         if (ReadbackRequested) initialIsolationFailure = await StartProtectedAudioAsync().ConfigureAwait(false);
         else await StartAudioAsync(false).ConfigureAwait(false);
+    }
+    internal PiperReadbackAudio GetPiperAudio()
+    {
+        if (piper is null)
+        {
+            piper = new LocalWorker(models, LocalWorkerMode.Piper);
+            piperReady = piper.StartAsync(cancellation.Token);
+        }
+        return new(piper, piperReady!);
     }
     private void OnSegment(float[] samples)
     {
@@ -41,7 +51,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         Diagnostics.Mark("asr_segment", id, new { samples = samples.Length });
         chunks.Writer.TryWrite(new(id, samples));
     }
-    private async Task ProcessChunksAsync()
+    private async Task ProcessChunksAsync(LocalWorker translation)
     {
         using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
         var token = pipeline.Token;
@@ -57,7 +67,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
                 token.ThrowIfCancellationRequested();
                 Emit(new(id, english, "", false));
                 Diagnostics.Mark("translation_request", id);
-                using var translated = await Worker.RequestAsync("translate", english, token).ConfigureAwait(false);
+                using var translated = await translation.RequestAsync("translate", english, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 string vietnamese = translated.RootElement.GetProperty("text").GetString() ?? "";
                 Diagnostics.Mark("translation_ready", id);
@@ -139,7 +149,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     public override void RequestStop()
     {
         if (Interlocked.Exchange(ref stopRequested, 1) != 0) return;
-        cancellation.Cancel(); chunks.Writer.TryComplete(); worker?.Abort();
+        cancellation.Cancel(); chunks.Writer.TryComplete(); worker?.Abort(); piper?.Abort();
     }
     public override async Task StopAsync()
     {
@@ -151,6 +161,13 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
             segmenter.Segment -= OnSegment; segmenter.Clear();
             await speech.DisposeAsync().ConfigureAwait(false);
             if (worker is not null) { await worker.DisposeAsync().ConfigureAwait(false); worker = null; }
+            if (piper is not null)
+            {
+                try { await piperReady!.ConfigureAwait(false); }
+                catch { /* Startup failures surface when requesting audio. */ }
+                await piper.DisposeAsync().ConfigureAwait(false);
+                piper = null;
+            }
             if (!disposed) { cancellation.Dispose(); disposed = true; }
         }
     }
