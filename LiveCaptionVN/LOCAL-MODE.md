@@ -71,8 +71,8 @@ Nếu thiếu file, app liệt kê **đường dẫn cụ thể** còn thiếu v
 
 - `LoopbackAudio` vẫn cung cấp PCM16 mono 16 kHz. Khi đọc được bật, WASAPI process loopback loại tiến trình LiveCaptionVN và tiến trình con, gồm Python worker. Video và Piper được phép phát cùng một loa/tai nghe.
 - Mở process loopback thất bại: giữ phụ đề bằng nguồn thường, báo lý do và không cho Piper phát để tránh tự thu lại. Nguồn process loopback của Windows thu các đầu ra hệ thống, không giới hạn vào một tab YouTube.
-- `LocalSegmenter` dùng năng lượng âm thanh, preroll 200 ms, chốt đoạn sau 700 ms im lặng hoặc tối đa 6 giây. Âm thanh thu chỉ ở RAM. Kênh nhận dạng tối đa hai đoạn chờ; quá tải bỏ đoạn cũ để ưu tiên phần mới. Cắt cứng ở 6 giây có thể làm mất ngữ cảnh/cắt từ ở biên đoạn.
-- Whisper.net chép tiếng Anh. App hiện tiếng Anh tạm trong khi NLLB dịch. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
+- `LocalSegmenter` dùng năng lượng âm thanh, giữ 200 ms đầu đệm và chốt đoạn sau 360 ms im lặng hoặc khi đoạn đạt 4 giây. Whisper nhận 120 ms đuôi âm thanh ở đoạn chốt theo im lặng. Âm thanh thu chỉ ở RAM. Kênh nhận dạng tối đa hai đoạn chờ và bỏ đoạn cũ khi quá tải. Biên 4 giây có thể cắt ngang từ hoặc câu nói liên tục.
+- Whisper.net có thể nhận dạng đoạn kế tiếp khi NLLB đang dịch. App hiện tiếng Anh tạm trong khi dịch đoạn tương ứng, giữ đúng thứ tự. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
 - NLLB CPU dùng dynamic INT8 cho các lớp Linear để giảm thời gian và bộ nhớ; vẫn dùng checkpoint distilled 600M. Chất lượng có thể thay đổi so với FP32. Không tuyên bố độ chính xác dựa trên một mẫu. Đầu vào tối đa 256 token cho mỗi đoạn.
 - Một Python worker giữ NLLB/Piper trong RAM và nhận lệnh JSON qua stdin/stdout, không mở HTTP server/cổng mạng. Hai tác vụ này chạy tuần tự; Whisper ở tiến trình C#. Worker dùng `local_files_only` và biến offline, không dùng endpoint dịch vụ.
 - Giọng chờ tối đa 3 đoạn, bỏ đoạn cũ hoặc quá 8 giây; tất cả câu **đã chốt** vẫn giữ trong lịch sử RAM. Đoạn bị bỏ trước nhận dạng vì quá tải không thể có trong lịch sử.

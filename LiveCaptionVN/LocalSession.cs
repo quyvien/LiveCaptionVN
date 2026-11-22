@@ -27,10 +27,8 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     {
         models.Validate();
         Describe("Đang nạp Whisper và NLLB-200 trên CPU; không cần khóa API…");
-        speech.Load(models);
-        cancellation.Token.ThrowIfCancellationRequested();
         worker = new LocalWorker(models);
-        await worker.StartAsync(cancellation.Token).ConfigureAwait(false);
+        await Task.WhenAll(Task.Run(() => speech.Load(models), cancellation.Token), worker.StartAsync(cancellation.Token)).ConfigureAwait(false);
         cancellation.Token.ThrowIfCancellationRequested();
         segmenter.Segment += OnSegment;
         inference = Task.Run(ProcessChunksAsync);
@@ -45,16 +43,18 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     }
     private async Task ProcessChunksAsync()
     {
-        var token = cancellation.Token;
+        using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+        var token = pipeline.Token;
+        var recognized = Channel.CreateBounded<(string Id, string English)>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true, SingleWriter = true
+        });
+        var recognition = RecognizeAsync();
         try
         {
-            await foreach (var chunk in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            await foreach (var (id, english) in recognized.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
-                string id = chunk.Id;
-                Diagnostics.Mark("asr_request", id);
-                string english = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(english)) continue;
-                Diagnostics.Mark("asr_final", id);
+                token.ThrowIfCancellationRequested();
                 Emit(new(id, english, "", false));
                 Diagnostics.Mark("translation_request", id);
                 using var translated = await Worker.RequestAsync("translate", english, token).ConfigureAwait(false);
@@ -68,6 +68,30 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested) ReportFailure(ex is UserMessageException ? ex.Message : "Whisper/NLLB trên máy gặp lỗi. Kiểm tra runtime và model rồi Bắt đầu lại.");
+        }
+        finally
+        {
+            pipeline.Cancel();
+            await recognition.ConfigureAwait(false);
+        }
+
+        async Task RecognizeAsync()
+        {
+            try
+            {
+                await foreach (var chunk in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Diagnostics.Mark("asr_request", chunk.Id);
+                    string english = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(english)) continue;
+                    Diagnostics.Mark("asr_final", chunk.Id);
+                    await recognized.Writer.WriteAsync((chunk.Id, english), token).ConfigureAwait(false);
+                }
+                recognized.Writer.TryComplete();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { recognized.Writer.TryComplete(); }
+            catch (Exception ex) { recognized.Writer.TryComplete(ex); }
         }
     }
     private void ReportFailure(string message)
