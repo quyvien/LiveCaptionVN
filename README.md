@@ -1,5 +1,7 @@
 # LiveCaptionVN
 
+**Luồng mới:** nút **Phụ đề nổi** mở cửa sổ kéo thả, ghim, chọn song ngữ/Việt và bật/tắt giọng. Nút **Xem video + SRT / YouTube** mở trình phát video cục bộ, tự nhận SRT cùng tên và chuẩn bị NLLB/Piper trước mốc phát. Tiện ích Chrome/Edge đồng bộ vị trí YouTube thật; nếu không có track tiếng Anh có thể truy cập, dùng SRT được phép sử dụng hoặc chuyển sang phiên dịch trực tiếp. Xem [cách chạy và kiểm thử](LiveCaptionVN/VIDEO-MODE.md) và [kết quả triển khai](LiveCaptionVN/IMPLEMENTATION-2026-11-14.md).
+
 Mục tiêu chính: **lồng tiếng Việt trực tiếp khi xem YouTube trên Windows 11**. Một lần bấm **Bắt đầu** mở cả phiên nghe tiếng Anh, dịch, phụ đề song ngữ và giọng AI trong khi video tiếp tục chạy. Ứng dụng dùng WPF / .NET 10, có backend trên máy và backend Azure chọn riêng.
 
 Cập nhật 14/11/2026: mặc định chọn **Lồng tiếng trên máy**, dùng Whisper.net + NLLB-200 distilled 600M + Piper vi_VN-vais1000-medium, **không cần bất kỳ khóa API nào**. Model đã được tải và thử trên mẫu tiếng Anh ở workspace hiện tại. [Cách tải/cài lại model, kết quả đo và thử YouTube](LiveCaptionVN/LOCAL-MODE.md).

@@ -8,48 +8,69 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     private readonly CancellationTokenSource cancellation = new();
     private readonly LocalSegmenter segmenter = new();
     private readonly LocalSpeechEngine speech = new();
-    private readonly Channel<float[]> chunks = Channel.CreateBounded<float[]>(new BoundedChannelOptions(2)
+    private sealed record LocalChunk(string Id, float[] Samples);
+    private int segmentIndex;
+    private readonly Channel<LocalChunk> chunks = Channel.CreateBounded<LocalChunk>(new BoundedChannelOptions(2)
     {
         SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
-    });
+    }, dropped => Diagnostics.Mark("asr_dropped_before_recognition", dropped.Id));
     private LoopbackAudio? audio;
     private LocalWorker? worker;
+    private LocalWorker? piper;
+    private Task? piperReady;
     private Task? inference;
     private int stopRequested;
     private int failed;
     private bool disposed;
     private string? initialIsolationFailure;
-    public LocalWorker Worker => worker ?? throw new UserMessageException("Model trên máy chưa sẵn sàng.");
+    private bool firstPcm;
     public override async Task StartAsync()
     {
         models.Validate();
-        Describe("Đang nạp Whisper, NLLB-200 và Piper trên CPU; không cần khóa API…");
-        speech.Load(models);
-        cancellation.Token.ThrowIfCancellationRequested();
-        worker = new LocalWorker(models);
-        await worker.StartAsync(cancellation.Token).ConfigureAwait(false);
+        Describe("Đang nạp Whisper và NLLB-200 trên CPU; không cần khóa API…");
+        var translation = worker = new LocalWorker(models, LocalWorkerMode.LiveTranslation);
+        await Task.WhenAll(Task.Run(() => speech.Load(models), cancellation.Token), translation.StartAsync(cancellation.Token)).ConfigureAwait(false);
         cancellation.Token.ThrowIfCancellationRequested();
         segmenter.Segment += OnSegment;
-        inference = Task.Run(ProcessChunksAsync);
+        inference = Task.Run(() => ProcessChunksAsync(translation));
         if (ReadbackRequested) initialIsolationFailure = await StartProtectedAudioAsync().ConfigureAwait(false);
         else await StartAudioAsync(false).ConfigureAwait(false);
     }
-    private void OnSegment(float[] samples) => chunks.Writer.TryWrite(samples);
-    private async Task ProcessChunksAsync()
+    internal PiperReadbackAudio GetPiperAudio()
     {
-        var token = cancellation.Token;
-        int index = 0;
+        if (piper is null)
+        {
+            piper = new LocalWorker(models, LocalWorkerMode.Piper);
+            piperReady = piper.StartAsync(cancellation.Token);
+        }
+        return new(piper, piperReady!);
+    }
+    private void OnSegment(float[] samples)
+    {
+        string id = "local-" + Interlocked.Increment(ref segmentIndex);
+        Diagnostics.Mark("asr_segment", id, new { samples = samples.Length });
+        chunks.Writer.TryWrite(new(id, samples));
+    }
+    private async Task ProcessChunksAsync(LocalWorker translation)
+    {
+        using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+        var token = pipeline.Token;
+        var recognized = Channel.CreateBounded<(string Id, string English)>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true, SingleWriter = true
+        });
+        var recognition = RecognizeAsync();
         try
         {
-            await foreach (var samples in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            await foreach (var (id, english) in recognized.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
-                string english = await speech.TranscribeAsync(samples, token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(english)) continue;
-                string id = "local-" + index++;
+                token.ThrowIfCancellationRequested();
                 Emit(new(id, english, "", false));
-                using var translated = await Worker.RequestAsync("translate", english, token).ConfigureAwait(false);
+                Diagnostics.Mark("translation_request", id);
+                using var translated = await translation.RequestAsync("translate", english, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 string vietnamese = translated.RootElement.GetProperty("text").GetString() ?? "";
+                Diagnostics.Mark("translation_ready", id);
                 Emit(new(id, english, vietnamese, true));
             }
         }
@@ -57,6 +78,30 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested) ReportFailure(ex is UserMessageException ? ex.Message : "Whisper/NLLB trên máy gặp lỗi. Kiểm tra runtime và model rồi Bắt đầu lại.");
+        }
+        finally
+        {
+            pipeline.Cancel();
+            await recognition.ConfigureAwait(false);
+        }
+
+        async Task RecognizeAsync()
+        {
+            try
+            {
+                await foreach (var chunk in chunks.Reader.ReadAllAsync(token).ConfigureAwait(false))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Diagnostics.Mark("asr_request", chunk.Id);
+                    string english = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(english)) continue;
+                    Diagnostics.Mark("asr_final", chunk.Id);
+                    await recognized.Writer.WriteAsync((chunk.Id, english), token).ConfigureAwait(false);
+                }
+                recognized.Writer.TryComplete();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { recognized.Writer.TryComplete(); }
+            catch (Exception ex) { recognized.Writer.TryComplete(ex); }
         }
     }
     private void ReportFailure(string message)
@@ -69,9 +114,9 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         audio = new LoopbackAudio();
         audio.Level += Meter; audio.Failed += ReportFailure; audio.Pcm += OnPcm;
         string source = await audio.StartAsync(exclude).ConfigureAwait(false);
-        Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn → Piper • trên máy");
+        Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn • trên máy");
     }
-    private void OnPcm(byte[] pcm) { if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
+    private void OnPcm(byte[] pcm) { if (!firstPcm) { firstPcm = true; Diagnostics.Mark("pcm_first"); } if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
     private async Task StopAudioAsync()
     {
         if (audio is null) return;
@@ -87,7 +132,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
             await StopAudioAsync().ConfigureAwait(false);
             string reason = ex is UserMessageException ? ex.Message : $"Windows không mở được process loopback (0x{ex.HResult:X8}).";
             await StartAudioAsync(false).ConfigureAwait(false);
-            return "Không bật đọc trên máy: " + reason + " Giữ phụ đề; không phát Piper để tránh thu lại tiếng đọc.";
+            return "Không bật đọc trên máy: " + reason + " Giữ phụ đề; không phát giọng để tránh thu lại tiếng đọc.";
         }
     }
     public override async Task<string?> PrepareReadingAsync()
@@ -104,7 +149,7 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     public override void RequestStop()
     {
         if (Interlocked.Exchange(ref stopRequested, 1) != 0) return;
-        cancellation.Cancel(); chunks.Writer.TryComplete(); worker?.Abort();
+        cancellation.Cancel(); chunks.Writer.TryComplete(); worker?.Abort(); piper?.Abort();
     }
     public override async Task StopAsync()
     {
@@ -116,6 +161,13 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
             segmenter.Segment -= OnSegment; segmenter.Clear();
             await speech.DisposeAsync().ConfigureAwait(false);
             if (worker is not null) { await worker.DisposeAsync().ConfigureAwait(false); worker = null; }
+            if (piper is not null)
+            {
+                try { await piperReady!.ConfigureAwait(false); }
+                catch { /* Startup failures surface when requesting audio. */ }
+                await piper.DisposeAsync().ConfigureAwait(false);
+                piper = null;
+            }
             if (!disposed) { cancellation.Dispose(); disposed = true; }
         }
     }

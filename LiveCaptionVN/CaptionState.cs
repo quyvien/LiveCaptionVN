@@ -1,9 +1,16 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 
 namespace LiveCaptionVN;
 
 public sealed record CaptionUpdate(string Id, string English, string Vietnamese, bool IsFinal);
-public sealed record CaptionLine(string English, string Vietnamese, string Time);
+public sealed record CaptionLine(string English, string Vietnamese, string Time) : INotifyPropertyChanged
+{
+    public string Id { get; init; } = "";
+    private string reading = "Chưa đọc";
+    public string Reading { get => reading; set { reading = value; PropertyChanged?.Invoke(this, new(nameof(Reading))); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
 
 // Accessed on the UI dispatcher only. IDs, rather than text, identify an utterance.
 public sealed class CaptionState
@@ -32,7 +39,13 @@ public sealed class CaptionState
         IsFinal = update.IsFinal;
         if (!update.IsFinal) return false;
         finalized.Add(update.Id);
-        History.Insert(0, new CaptionLine(English, Vietnamese, DateTime.Now.ToString("HH:mm:ss.fff")));
+        History.Insert(0, new CaptionLine(English, Vietnamese, DateTime.Now.ToString("HH:mm:ss.fff")) { Id = update.Id });
         return true;
+    }
+
+    public void MarkReading(string id, string status)
+    {
+        var line = History.FirstOrDefault(x => x.Id == id);
+        if (line is not null) line.Reading = status;
     }
 }

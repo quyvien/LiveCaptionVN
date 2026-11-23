@@ -31,11 +31,19 @@ internal static class LocalChecks
         for (int i = 0; i < 35; i++) segmenter.Accept(Frame(false));
         check(segments.Count == 0, "Short transient rejected by minimum voiced duration");
         for (int i = 0; i < 15; i++) segmenter.Accept(Frame(true));
-        for (int i = 0; i < 35; i++) segmenter.Accept(Frame(false));
-        check(segments.Count == 1 && segments[0].Any(x => x != 0), "Speech endpoint emits one non-silent chunk after 700ms pause");
+        for (int i = 0; i < 17; i++) segmenter.Accept(Frame(false));
+        check(segments.Count == 0, "An in-phrase pause under 360ms does not end recognition");
+        segmenter.Accept(Frame(false));
+        check(segments.Count == 1 && segments[0].Length == 9920 && segments[0].Any(x => x != 0),
+            "Endpoint emits after 360ms exactly and retains 120ms of trailing audio");
+        for (int i = 0; i < 10; i++) segmenter.Accept(Frame(true));
+        for (int i = 0; i < 18; i++) segmenter.Accept(Frame(false));
+        check(segments.Count == 2 && segments[1].Length == 8320,
+            "A following segment retains silent preroll without duplicating voiced samples");
         segments.Clear(); segmenter.Clear();
-        for (int i = 0; i < 300; i++) segmenter.Accept(Frame(true));
-        check(segments.Count == 1 && segments[0].Length == 96000, "Continuous audio capped at six seconds per recognition chunk");
+        for (int i = 0; i < 400; i++) segmenter.Accept(Frame(true));
+        check(segments.Count == 2 && segments.All(samples => samples.Length == 64000),
+            "Continuous audio is split into four-second recognition chunks without losing samples");
         segments.Clear(); segmenter.Clear();
         for (int i = 0; i < 40; i++) segmenter.Accept(Frame(false));
         check(segments.Count == 0, "Clearing a session discards unfinished local audio");
