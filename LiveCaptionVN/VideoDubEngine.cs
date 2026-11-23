@@ -12,6 +12,9 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     private readonly HashSet<string> announced = [];
     private readonly HashSet<string> errors = [];
     private readonly ConcurrentDictionary<string, string> preparationErrors = new();
+    // Text-only translations for the whole source, kept across seeks; audio stays in the small window.
+    private readonly ConcurrentDictionary<string, string> translations = new();
+    private readonly ConcurrentDictionary<string, bool> translationErrors = new();
     private CancellationTokenSource lifetime = new(), epoch = new(), playback = new();
     private Task prepareTask = Task.CompletedTask, playTask = Task.CompletedTask;
     private SubtitleCue? active;
@@ -21,6 +24,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     public bool Reading { get; private set; } = true;
     public int ReadyCount => prepared.Count;
     public int CueCount => cues.Count;
+    public int TranslatedCount => translations.Count;
     public async Task WaitForOpeningCueAsync(double position, CancellationToken token)
     {
         var first = cues.FirstOrDefault(x => x.End > position && x.Start <= position + 45);
@@ -37,7 +41,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         Interrupt("Đã hủy • đổi nguồn");
         epoch.Cancel(); epoch.Dispose(); epoch = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         cues = source.OrderBy(x => x.Start).ToArray(); prepared.Clear(); preparationErrors.Clear();
-        attempted.Clear(); announced.Clear(); errors.Clear();
+        attempted.Clear(); announced.Clear(); errors.Clear(); translations.Clear(); translationErrors.Clear();
         Diagnostics.Mark("video_load", detail: new { count = cues.Count });
     }
     public void SetReading(bool enabled)
@@ -54,7 +58,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             Interrupt("Đã hủy • tua video");
             epoch.Cancel(); epoch.Dispose(); epoch = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             attempted.Clear(); announced.Clear(); errors.Clear();
-            preparationErrors.Clear();
+            preparationErrors.Clear(); translationErrors.Clear();
             Diagnostics.Mark("video_seek", detail: new { position });
         }
         if (!playing || rate != lastRate)
@@ -74,6 +78,14 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             var token = epoch.Token;
             prepareTask = PrepareAsync(window, token);
         }
+        else if (prepareTask.IsCompleted && backend is IStagedVideoPreparation staged)
+        {
+            // Window audio is ready: translate the rest of the source in short batches so the
+            // next Tick can return to window preparation within one or two requests.
+            var ahead = cues.Where(x => x.End > position && !translations.ContainsKey(x.Id) && !translationErrors.ContainsKey(x.Id))
+                .Take(4).ToArray();
+            if (ahead.Length > 0) prepareTask = TranslateAheadAsync(staged, ahead, epoch.Token);
+        }
         foreach (var cue in cues.Where(x => x.End <= position && x.End > position - 2 && !attempted.Contains(x.Id)))
         {
             attempted.Add(cue.Id);
@@ -87,11 +99,13 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             Status?.Invoke($"Đang chuẩn bị: {prepared.Count}/{window.Length} đoạn phía trước"); return;
         }
         prepared.TryGetValue(current.Id, out var ready);
-        Caption?.Invoke(new(current.Id, current.English, ready?.Vietnamese ?? "Đang chuẩn bị bản dịch…", ready is not null));
+        string? vietnamese = ready?.Vietnamese ?? translations.GetValueOrDefault(current.Id);
+        Caption?.Invoke(new(current.Id, current.English, vietnamese ?? "Đang chuẩn bị bản dịch…", vietnamese is not null));
         if (preparationErrors.TryGetValue(current.Id, out var error) && errors.Add(current.Id))
             Progress?.Invoke(current.Id, "Lỗi chuẩn bị • " + error);
-        if (ready is not null && announced.Add(current.Id)) Diagnostics.Mark("video_caption_assigned", current.Id, new { position });
-        Status?.Invoke($"Đã chuẩn bị {prepared.Count}/{window.Length} đoạn • {position:0.00}s • {rate:0.##}×");
+        if (vietnamese is not null && announced.Add(current.Id)) Diagnostics.Mark("video_caption_assigned", current.Id, new { position, audio = ready is not null });
+        string translated = backend is IStagedVideoPreparation ? $" • đã dịch trước {translations.Count}/{cues.Count}" : "";
+        Status?.Invoke($"Đã chuẩn bị {prepared.Count}/{window.Length} đoạn{translated} • {position:0.00}s • {rate:0.##}×");
         if (!playing || !Reading || ready is null || attempted.Contains(current.Id) || !playTask.IsCompleted) return;
         attempted.Add(current.Id); active = current;
         playback.Dispose(); playback = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -99,7 +113,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         playback.CancelAfter(TimeSpan.FromSeconds(Math.Max(.01, (PlaybackBoundary(current) - position) / rate)));
         Diagnostics.Mark("video_play_request", current.Id, new { position, sourceStart = current.Start, offset = position - current.Start });
         Progress?.Invoke(current.Id, $"Đang đọc • lệch lịch {position - current.Start:+0.000;-0.000;0.000}s (chưa gồm thiết bị)");
-        playTask = PlayAsync(ready, playback.Token, Interlocked.Increment(ref playbackRevision));
+        playTask = PlayAsync(ready, (PlaybackBoundary(current) - position) / rate, playback.Token, Interlocked.Increment(ref playbackRevision));
     }
     private double PlaybackBoundary(SubtitleCue cue) => Math.Min(cue.End,
         cues.Where(x => x.Start > cue.Start).Select(x => x.Start).DefaultIfEmpty(cue.End).Min());
@@ -111,16 +125,41 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             if (prepared.ContainsKey(cue.Id) || preparationErrors.ContainsKey(cue.Id)) continue;
             try
             {
-                var result = await backend.PrepareAsync(cue, token).ConfigureAwait(false);
+                PreparedCue result;
+                if (backend is IStagedVideoPreparation staged)
+                {
+                    if (!translations.TryGetValue(cue.Id, out var vietnamese))
+                        translations[cue.Id] = vietnamese = await staged.TranslateAsync(cue, token).ConfigureAwait(false);
+                    result = await staged.PrepareAsync(cue, vietnamese, token).ConfigureAwait(false);
+                }
+                else result = await backend.PrepareAsync(cue, token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested) { prepared[cue.Id] = result; Prepared?.Invoke(result); }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex) { if (!token.IsCancellationRequested) preparationErrors[cue.Id] = ex is UserMessageException ? ex.Message : "Kiểm tra model/runtime trên máy"; }
         }
     }
-    private async Task PlayAsync(PreparedCue cue, CancellationToken token, long revision)
+    private async Task TranslateAheadAsync(IStagedVideoPreparation staged, SubtitleCue[] batch, CancellationToken token)
     {
-        try { await backend.PlayAsync(cue.Audio, token).ConfigureAwait(false); if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Đã đọc"); }
+        foreach (var cue in batch)
+        {
+            if (token.IsCancellationRequested) return;
+            if (translations.ContainsKey(cue.Id)) continue;
+            try
+            {
+                string vietnamese = await staged.TranslateAsync(cue, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested) translations[cue.Id] = vietnamese;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch { if (!token.IsCancellationRequested) translationErrors[cue.Id] = true; } // Window preparation retries and reports it.
+        }
+    }
+    private async Task PlayAsync(PreparedCue cue, double slotSeconds, CancellationToken token, long revision)
+    {
+        try
+        {
+            if (backend is IStagedVideoPreparation staged) await staged.PlayAsync(cue.Audio, slotSeconds, token).ConfigureAwait(false);
+            else await backend.PlayAsync(cue.Audio, token).ConfigureAwait(false); if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Đã đọc"); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Cắt giọng • hết khoảng phát"); }
         catch { if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Lỗi thiết bị phát"); }
     }

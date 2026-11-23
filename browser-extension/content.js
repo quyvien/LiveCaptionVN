@@ -4,6 +4,19 @@ const english = code => /^en(?:-|$)/i.test(code || '');
 let busy = false, session, previous, visible = [], exact = new Map(), staleLines = [];
 const finishedExact = new Set();
 let segment = 0, outbox = [], generation = Date.now();
+// Full track captured by caption-track.js; sent once per session and track revision.
+let sentTrack = '', trackCache = { revision: '', pieces: null }, trackFailures = 0;
+function fullTrack(videoId) {
+  const node = document.getElementById('livecaptionvn-caption-cues');
+  const revision = node?.dataset?.revision || '';
+  if (!revision.startsWith(videoId + ':') || revision === sentTrack) return null;
+  if (trackCache.revision !== revision) {
+    let parsed;
+    try { parsed = JSON.parse(node.textContent); } catch {}
+    trackCache = { revision, pieces: parsed?.id === videoId && Array.isArray(parsed.pieces) ? parsed.pieces : null };
+  }
+  return trackCache.pieces ? trackCache : null;
+}
 let cluster = [], clusterSince = 0;
 const maxWait = 2400;
 const sentenceStability = 480;
@@ -158,13 +171,19 @@ async function sample() {
   }
   const sent = outbox.length;
   const sentGeneration = generation;
+  const fullCaptions = fullTrack(videoId);
   busy = true;
   try {
     const response = await chrome.runtime.sendMessage({ type: 'state', session, state: {
       videoId, position, paused, rate: video.playbackRate, seeking: video.seeking,
       captionStatus, generation, liveCaptions: outbox.map(({ observedAt, ...cue }) =>
-        ({ ...cue, observedAgeMs: Math.max(0, now - observedAt) }))
+        ({ ...cue, observedAgeMs: Math.max(0, now - observedAt) })),
+      ...(fullCaptions && { captions: fullCaptions.pieces.map(([start, end, text]) => ({ start: start / 1000, end: end / 1000, text })) })
     } });
+    // A rejected track must not block live captions; fall back after three attempts.
+    if (fullCaptions && session === requestSession && (response?.ok || ++trackFailures >= 3)) {
+      sentTrack = fullCaptions.revision; trackFailures = 0;
+    }
     if (response?.ok && session === requestSession && generation === sentGeneration) outbox.splice(0, sent);
   } catch { /* The next sample retries unsent finalized captions. */ }
   finally { busy = false; }
@@ -174,6 +193,7 @@ chrome.runtime.onMessage.addListener(message => {
   session = message.session;
   previous = null;
   staleLines = [];
+  sentTrack = ''; trackFailures = 0;
   reset();
   void sample();
 });

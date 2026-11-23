@@ -87,6 +87,46 @@ internal static class VideoChecks
         check(engine.ReadyCount <= 8 && fake.Prepared.Count <= 8, "Preparation bounds RAM to eight look-ahead cues rather than the whole video");
         await engine.DisposeAsync();
 
+        // YouTube full track: auto-caption words and uploaded lines become sentence cues.
+        BrowserCue Word(double start, double end, string text) => new(start, end, text);
+        var grouped = YouTubeTrack.ToCues([Word(1, 1.3, "hello"), Word(1.3, 1.6, "and"), Word(1.6, 9, "welcome."),
+            Word(9.5, 9.8, "[Music]"), Word(12, 12.4, "no"), Word(12.4, 12.8, "punctuation"), Word(14.5, 15, "after"),
+            Word(15, 15.5, "a"), Word(15.5, 16, "pause")], "t");
+        check(grouped.Count == 3 && grouped[0].English == "hello and welcome." && grouped[0].Start == 1
+              && grouped[0].End < 3.2 && grouped[1].English == "no punctuation" && grouped[2].English == "after a pause",
+            "YouTube track groups words by sentence end and pause, skips [Music], and caps a window-long last word");
+        var longRun = YouTubeTrack.ToCues(Enumerable.Range(0, 60).Select(i => Word(i * .25, i * .25 + .25, "word")), "t");
+        check(longRun.Count >= 3 && longRun.All(x => x.English.Split(' ').Length <= 28 && x.End - x.Start <= 8.3),
+            "Unpunctuated auto captions split at 28 words or 8 seconds");
+        var lines = YouTubeTrack.ToCues([Word(0, 2, "First line of"), Word(2, 4, "the sentence."), Word(4.2, 6, "Next &amp; last")], "t");
+        check(lines.Count == 2 && lines[0].English == "First line of the sentence." && lines[1].English == "Next & last",
+            "Uploaded caption lines merge into one sentence and decode entities");
+
+        var staged = new StagedBackend();
+        engine = new VideoDubEngine(staged);
+        string? shown = null;
+        engine.Caption += update => { if (update.IsFinal) shown = update.Vietnamese; };
+        engine.Load(Enumerable.Range(0, 40).Select(i => new SubtitleCue($"s-{i}", i * 10, i * 10 + 4, $"Cue {i}")).ToArray());
+        await UntilTick(0, false, 1, () => engine.TranslatedCount == 40);
+        check(staged.Synthesized.Count <= 8 && staged.Translated.Count == 40,
+            "Staged backend translates the whole source while audio stays in the 8-cue window");
+        check(staged.Translated.Take(5).SequenceEqual(["s-0", "s-1", "s-2", "s-3", "s-4"]),
+            "Look-ahead translation starts with the nearest cues");
+        engine.Tick(300, false, 1, true);
+        engine.Tick(301, false, 1);
+        check(shown == "VI Cue 30" && staged.Translated.Count == 40,
+            "After a far seek the cue shows its pre-translated text at once, without translating again");
+        await engine.DisposeAsync();
+
+        var tempoAudio = new TempoAudio();
+        var trackBackend = new BrowserTrackPreparation((cue, _) => Task.FromResult(cue.English), tempoAudio, () => "voice");
+        await trackBackend.PlayAsync(Wave(2.4), 2, CancellationToken.None);
+        await trackBackend.PlayAsync(Wave(10), 2, CancellationToken.None);
+        await trackBackend.PlayAsync(Wave(1), 2, CancellationToken.None);
+        check(tempoAudio.Tempos.Count == 3 && Math.Abs(tempoAudio.Tempos[0] - 1.2) < .01
+              && tempoAudio.Tempos[1] == BrowserTrackPreparation.MaxTempo && tempoAudio.Tempos[2] == 1,
+            "Track dub speeds up to fit its slot, capped at 1.35x; short audio plays at normal speed");
+
         var queue = new ReadbackQueue(1); var skipped = new List<string>(); queue.Skipped += (id, _) => skipped.Add(id);
         var now = DateTimeOffset.UtcNow;
         queue.Enqueue(new("one", "One", "voice", now)); queue.Enqueue(new("two", "Two", "voice", now));
@@ -109,6 +149,39 @@ internal static class VideoChecks
         check(accepted.IsSuccessStatusCode && received.TryPeek(out var snapshot) && snapshot.Position == 12.5 && snapshot.Seeking && snapshot.Rate == 1.5, "Paired browser state carries actual position, seek and speed over real loopback HTTP");
     }
 
+    private static byte[] Wave(double seconds)
+    {
+        using var stream = new System.IO.MemoryStream();
+        using (var writer = new NAudio.Wave.WaveFileWriter(stream, new NAudio.Wave.WaveFormat(16000, 16, 1)))
+            writer.Write(new byte[(int)(seconds * 16000) * 2]);
+        return stream.ToArray();
+    }
+    private sealed class TempoAudio : ITempoReadbackAudio
+    {
+        public List<double> Tempos { get; } = [];
+        public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token) => Task.FromResult(Array.Empty<byte>());
+        public Task PlayAsync(byte[] pcm, CancellationToken token) { Tempos.Add(1); return Task.CompletedTask; }
+        public Task PlayAsync(byte[] pcm, double tempo, CancellationToken token) { Tempos.Add(tempo); return Task.CompletedTask; }
+    }
+    private sealed class StagedBackend : IStagedVideoPreparation
+    {
+        public ConcurrentQueue<string> Translated { get; } = new();
+        public ConcurrentQueue<string> Synthesized { get; } = new();
+        public async Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
+        {
+            await Task.Yield();
+            Translated.Enqueue(cue.Id); return "VI " + cue.English;
+        }
+        public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
+            => await PrepareAsync(cue, await TranslateAsync(cue, token), token);
+        public Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
+        {
+            Synthesized.Enqueue(cue.Id);
+            return Task.FromResult(new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese)));
+        }
+        public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
+        public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
+    }
     private sealed class VideoBackend : IVideoPreparation
     {
         public ConcurrentQueue<string> Prepared { get; } = new();

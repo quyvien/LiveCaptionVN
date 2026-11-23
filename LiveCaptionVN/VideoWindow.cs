@@ -31,7 +31,7 @@ public sealed class VideoWindow : Window
     private VideoDubEngine? engine;
     private BrowserBridge? bridge;
     private CaptionOverlay? overlay;
-    private bool playing, dragging, closing, allowClose, browserMode, manualSrt;
+    private bool playing, dragging, closing, allowClose, browserMode, manualSrt, trackMode;
     private double rate = 1, previousPosition;
     private string browserId = "";
     private BrowserSnapshot? browser;
@@ -42,6 +42,8 @@ public sealed class VideoWindow : Window
     private long browserRevision;
     private BrowserDub? browserDub;
     private YouTubeLocalBackend? youtubeLocal;
+    private (Func<SubtitleCue, CancellationToken, Task<string>> Translate, IReadbackAudio Audio)? browserBackend;
+    private volatile string selectedVoice = VieNeuReadbackAudio.DefaultVoice; // Read off the UI thread.
     private readonly ComboBox youtubeVoice = new()
     {
         ItemsSource = new[] { VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
@@ -85,6 +87,7 @@ public sealed class VideoWindow : Window
         Add("Phụ đề nổi", ShowOverlay);
         tools.Children.Add(read);
         tools.Children.Add(youtubeVoice);
+        youtubeVoice.SelectionChanged += (_, _) => selectedVoice = (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice;
         var speeds = new ComboBox { Width = 75, Margin = new Thickness(4), ItemsSource = new[] { .5, .75, 1, 1.25, 1.5, 2 }, SelectedItem = 1d };
         speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên YouTube; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); };
         tools.Children.Add(speeds);
@@ -162,7 +165,7 @@ public sealed class VideoWindow : Window
     }
     private void LoadSource(IReadOnlyList<SubtitleCue> cues)
     {
-        source = cues; readingStates.Clear(); captions.Reset(); english.Text = ""; vietnamese.Text = "";
+        source = cues; trackMode = false; readingStates.Clear(); captions.Reset(); english.Text = ""; vietnamese.Text = "";
         engine?.Load(source); Tick(true);
     }
     internal async Task PrepareSafelyAsync()
@@ -171,12 +174,21 @@ public sealed class VideoWindow : Window
         try
         {
             if (closing || engine is not null) return;
-            if (browserMode && !manualSrt) return;
+            if (browserMode && !manualSrt && !trackMode) return;
             if (source.Count == 0) { status.Text = "Thiếu phụ đề nguồn. Mở SRT, hoặc chuyển sang phiên dịch trực tiếp."; return; }
-            status.Text = "Đang nạp NLLB + Piper trên máy…";
             IVideoPreparation backend;
-            if (createBackend is not null) backend = await createBackend(lifetime.Token);
-            else backend = await GetLocalBackendAsync();
+            if (trackMode && browserBackend is { } youtube)
+            {
+                status.Text = "Đang dịch trước phụ đề YouTube bằng OPUS-MT • VieNeu-TTS trên máy…";
+                backend = new BrowserTrackPreparation(youtube.Translate, youtube.Audio, () => selectedVoice);
+            }
+            else if (trackMode) { status.Text = "Backend YouTube chưa sẵn sàng. Bấm Dịch video này trong tiện ích."; return; }
+            else
+            {
+                status.Text = "Đang nạp NLLB + Piper trên máy…";
+                if (createBackend is not null) backend = await createBackend(lifetime.Token);
+                else backend = await GetLocalBackendAsync();
+            }
             if (closing) return;
             captions.Reset(); readingStates.Clear();
             engine = new VideoDubEngine(backend);
@@ -258,11 +270,11 @@ public sealed class VideoWindow : Window
                 browser = null;
                 status.Text = "Mất cập nhật từ tab YouTube. Kiểm tra tiện ích/tab.";
             }
-            browserDub?.SetPlayback(isPlaying && !manualSrt, read.IsChecked == true);
+            browserDub?.SetPlayback(isPlaying && !manualSrt && !trackMode, read.IsChecked == true);
         }
         if (!dragging && !browserMode) seek.Value = Math.Clamp(position, 0, seek.Maximum);
         clock.Text = $"{position:0.00} giây • {speed:0.##}× • {(browserMode ? "đồng hồ YouTube" : "đồng hồ video cục bộ")}";
-        if (!browserMode || manualSrt)
+        if (!browserMode || manualSrt || trackMode)
             engine?.Tick(position, isPlaying, speed, discontinuity || position < previousPosition - .25 || Math.Abs(position - previousPosition) > 1);
         previousPosition = position;
     }
@@ -320,6 +332,7 @@ public sealed class VideoWindow : Window
             browserGeneration = snapshot.Generation;
         }
         Tick(reset || Math.Abs(snapshot.Position - expected) > .6);
+        if (!manualSrt && snapshot.Captions is { Length: > 0 } track) LoadTrack(track);
         if (manualSrt) return;
         if (reconnected && status.Text.StartsWith("Mất cập nhật", StringComparison.Ordinal)) status.Text = "";
         sourceStatus.Text = "YouTube • " + browserId + " • " + (snapshot.CaptionStatus switch
@@ -329,6 +342,12 @@ public sealed class VideoWindow : Window
             "active" => "Đang nhận phụ đề",
             _ => "Đang chờ phụ đề"
         });
+        if (trackMode)
+        {
+            // The whole track is known; on-screen captions would only duplicate it.
+            sourceStatus.Text = $"YouTube • {browserId} • Đã nhận toàn bộ phụ đề ({source.Count} câu) • dịch trước";
+            return;
+        }
         if (snapshot.Seeking || snapshot.LiveCaptions is null) return;
         foreach (var cue in snapshot.LiveCaptions)
         {
@@ -344,11 +363,22 @@ public sealed class VideoWindow : Window
             browserDub?.Add(item, DateTimeOffset.UtcNow, continues);
         }
     }
+    private void LoadTrack(BrowserCue[] pieces)
+    {
+        var cues = YouTubeTrack.ToCues(pieces, $"{browserSession:N}-{browserId}");
+        if (cues.Count == 0) return;
+        ResetBrowserCaptions();
+        LoadSource(cues); trackMode = true;
+        Diagnostics.Mark("youtube_track_loaded", detail: new { pieces = pieces.Length, cues = cues.Count });
+        status.Text = $"Đã nhận {cues.Count} câu phụ đề YouTube • đang dịch trước";
+        _ = PrepareSafelyAsync();
+    }
     private void PrepareBrowser()
     {
         try
         {
             var (translate, audio) = createBrowserBackend();
+            browserBackend = (translate, audio);
             status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
             browserDub = new BrowserDub(translate, audio,
                 update =>
@@ -405,7 +435,7 @@ public sealed class VideoWindow : Window
         playing = false; media.Stop();
         engine?.Tick(previousPosition, false, rate);
         worker?.Abort();
-        var oldYoutube = youtubeLocal; youtubeLocal = null;
+        var oldYoutube = youtubeLocal; youtubeLocal = null; browserBackend = null;
         var oldBrowser = browserDub; browserDub = null;
         oldYoutube?.Abort();
         await lifecycle.WaitAsync();

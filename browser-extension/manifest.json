@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LiveCaptionVN • Đồng bộ YouTube",
-  "version": "0.4.4",
-  "description": "Gửi CC đang hiển thị và vị trí phát YouTube tới LiveCaptionVN trên máy.",
+  "version": "0.5.0",
+  "description": "Gửi phụ đề tiếng Anh mà trình phát YouTube đã tải và vị trí phát tới LiveCaptionVN trên máy.",
   "permissions": [
     "storage",
     "activeTab"
@@ -34,6 +34,17 @@
         "player-metadata.js"
       ],
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "caption-track.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
     }
   ],
   "action": {

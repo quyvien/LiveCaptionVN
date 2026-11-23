@@ -149,6 +149,22 @@ internal static class BrowserUiSmoke
                         () => Sample("active", 2, false, continuation with { Id = 2, Continues = 1 }));
                     if (!backend.Spoken.TakeLast(2).SequenceEqual(["Bản dịch thử: I think", "Bản dịch thử: this will work"]))
                         throw new Exception("When the prefix was played, only its continuation should play.");
+                    // Full track: one snapshot carries the player's caption track; the window then follows the clock.
+                    BrowserCue[] track = [new(1, 1.3, "Pre"), new(1.3, 1.6, "translated"), new(1.6, 6, "track."),
+                        new(2.4, 2.8, "Second"), new(2.8, 6, "sentence.")];
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    Task TrackSample(BrowserCue[]? captions = null, params BrowserLiveCue[] live) =>
+                        Send(new BrowserSnapshot("trackvid1", .9 + clock.Elapsed.TotalSeconds, false, 1, false, captions,
+                            "active", session, Generation: 9, LiveCaptions: live));
+                    await TrackSample(track);
+                    await Until(() => window.BrowserSourceStatus.Contains("Đã nhận toàn bộ phụ đề (2 câu)"), () => TrackSample());
+                    await Until(() => window.CaptionHistory.Count(x => x.Reading == "Đã đọc") == 2,
+                        () => TrackSample(null, new BrowserLiveCue(1, "On-screen duplicate.", 1)));
+                    if (window.CaptionHistory.Any(x => x.English == "On-screen duplicate.")
+                        || !window.CaptionHistory.Select(x => x.Vietnamese).Order().SequenceEqual(
+                            ["Bản dịch thử: Pre translated track.", "Bản dịch thử: Second sentence."]))
+                        throw new Exception("Track mode must read the pre-translated track once and ignore on-screen captions: " + string.Join(" | ", window.CaptionHistory.Select(x => $"{x.English}=>{x.Vietnamese} [{x.Reading}]")));
+                    Console.WriteLine("PASS YouTube WPF loopback: full caption track is grouped, pre-translated, read on the YouTube clock; on-screen captions ignored.");
                     Console.WriteLine("PASS YouTube WPF loopback: CC continuation replaces an unheard prefix and only reads new words after playback.");
                     Console.WriteLine("PASS YouTube WPF loopback: synthesis prefetches during playback; seek cancels current and prefetched audio; restart reads two identical cues once each.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek cancels pending work, changing video clears history, TTS failure preserves translation, stop ignores old samples.");

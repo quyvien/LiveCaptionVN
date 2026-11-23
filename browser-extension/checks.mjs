@@ -10,6 +10,7 @@ const line = text => ({ innerText: text, getClientRects: () => [1], querySelecto
 const location = { href: 'https://www.youtube.com/watch?v=video123' };
 let now = 0;
 let relayOk = true;
+let cuesNode = { dataset: {}, textContent: '' };
 const context = vm.createContext({ URL, location, performance: { now: () => now }, getComputedStyle: () => ({ visibility: 'visible' }),
   setInterval: callback => { timer = callback; },
   document: {
@@ -18,7 +19,8 @@ const context = vm.createContext({ URL, location, performance: { now: () => now 
       getAttribute: attr => attr === 'aria-pressed' ? String(enabled) : null
     } : selector.startsWith('video') ? video : null,
     querySelectorAll: () => rows,
-    getElementById: () => ({ textContent: JSON.stringify({ id: 'video123', available, language: 'en' }) })
+    getElementById: id => id === 'livecaptionvn-caption-cues' ? cuesNode
+      : ({ textContent: JSON.stringify({ id: 'video123', available, language: 'en' }) })
   },
   chrome: { runtime: { onMessage: { addListener: callback => { watch = callback; } },
     sendMessage: async message => { if (message.state) sent.push(message.state); return { ok: relayOk }; } } } });
@@ -139,6 +141,50 @@ await timer(); assert.equal(sent.at(-1).captionStatus, 'unavailable');
 location.href = 'https://www.youtube.com/watch?v=nextvid1'; await timer();
 assert.equal(sent.at(-1).videoId, 'nextvid1');
 console.log('PASS extension: active cues preserve timing, future cues stay unread, seek and video change propagate');
+
+// caption-track.js reads the player's own timedtext response (XHR or fetch) without new requests.
+const requests = [];
+class FakeXhr {
+  constructor() { this.listeners = {}; requests.push(this); }
+  open(method, url) { this.url = url; }
+  send() {}
+  addEventListener(type, callback) { this.listeners[type] = callback; }
+  respond(body) { this.responseURL = this.url; this.responseType = ''; this.responseText = JSON.stringify(body); this.listeners.load?.(); }
+}
+let fetchBody;
+const page = vm.createContext({ URL, location: { href: 'https://www.youtube.com/watch?v=nextvid1' }, Date,
+  XMLHttpRequest: FakeXhr, JSON, Number, String, Math, Array,
+  document: { head: { append: node => { cuesNode = node; } }, createElement: () => ({ dataset: {}, textContent: '' }) },
+  window: { fetch: async () => ({ clone: () => ({ text: async () => JSON.stringify(fetchBody) }) }) } });
+page.window.window = page.window;
+vm.runInContext('var window = globalThis.window;' + await readFile(new URL('./caption-track.js', import.meta.url), 'utf8'), page);
+const track = { events: [
+  { tStartMs: 1000, dDurationMs: 4000, segs: [{ utf8: 'hello' }, { utf8: ' world', tOffsetMs: 400 }] },
+  { tStartMs: 1500, dDurationMs: 10, aAppend: 1, segs: [{ utf8: '\n' }] },
+  { tStartMs: 6000, dDurationMs: 2000, segs: [{ utf8: 'Second  line.' }] }] };
+const translatedXhr = new page.XMLHttpRequest();
+translatedXhr.open('GET', '/api/timedtext?v=nextvid1&lang=en&tlang=vi&fmt=json3'); translatedXhr.send(); translatedXhr.respond(track);
+assert.equal(cuesNode.dataset.revision, undefined);
+const xhr = new page.XMLHttpRequest();
+xhr.open('GET', '/api/timedtext?v=nextvid1&lang=en&kind=asr&fmt=json3'); xhr.send(); xhr.respond(track);
+const captured = JSON.parse(cuesNode.textContent);
+assert.deepEqual(JSON.parse(JSON.stringify(captured.pieces)), [[1000, 1400, 'hello'], [1400, 5000, 'world'], [6000, 8000, 'Second line.']]);
+assert.equal(captured.kind, 'asr');
+assert.ok(cuesNode.dataset.revision.startsWith('nextvid1:'));
+await timer();
+assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1).captions)), [{ start: 1, end: 1.4, text: 'hello' }, { start: 1.4, end: 5, text: 'world' },
+  { start: 6, end: 8, text: 'Second line.' }]);
+await timer();
+assert.equal(sent.at(-1).captions, undefined);
+watch({ type: 'watch', session: 'test2' }); await new Promise(setImmediate);
+assert.equal(sent.at(-1).captions.length, 3);
+fetchBody = { events: [{ tStartMs: 0, dDurationMs: 900, segs: [{ utf8: 'Fetched.' }] }] };
+await page.window.fetch('https://www.youtube.com/api/timedtext?v=nextvid1&lang=en-GB&fmt=json3');
+await new Promise(setImmediate); await new Promise(setImmediate);
+assert.deepEqual(JSON.parse(cuesNode.textContent).pieces, [[0, 900, 'Fetched.']]);
+await timer();
+assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1).captions)), [{ start: 0, end: .9, text: 'Fetched.' }]);
+console.log('PASS extension: full English track read from the player response (XHR/fetch), translated tracks ignored, sent once per session');
 
 let listener, removed, updated, connection;
 const fetched = [];
