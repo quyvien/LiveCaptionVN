@@ -16,7 +16,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     private readonly ConcurrentDictionary<string, string> translations = new();
     private readonly ConcurrentDictionary<string, bool> translationErrors = new();
     private CancellationTokenSource lifetime = new(), epoch = new(), playback = new();
-    private Task prepareTask = Task.CompletedTask, playTask = Task.CompletedTask;
+    private Task prepareTask = Task.CompletedTask, translateTask = Task.CompletedTask, playTask = Task.CompletedTask;
     private SubtitleCue? active;
     private double lastRate = 1;
     private bool disposed;
@@ -73,18 +73,18 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         var window = cues.Where(x => x.End > position && x.Start <= position + 45).Take(8).ToArray();
         var keep = window.Select(x => x.Id).ToHashSet();
         foreach (var id in prepared.Keys.Where(x => !keep.Contains(x))) prepared.TryRemove(id, out _);
-        if (prepareTask.IsCompleted && window.Any(x => !prepared.ContainsKey(x.Id) && !preparationErrors.ContainsKey(x.Id)))
+        if (backend is IStagedVideoPreparation staged && translateTask.IsCompleted)
+        {
+            // Translation and speech run in separate workers: translate nearest-first to the end of
+            // the source in short batches, in parallel with audio preparation for the window.
+            var ahead = cues.Where(x => x.End > position && !translations.ContainsKey(x.Id) && !translationErrors.ContainsKey(x.Id))
+                .Take(4).ToArray();
+            if (ahead.Length > 0) translateTask = TranslateAheadAsync(staged, ahead, epoch.Token);
+        }
+        if (prepareTask.IsCompleted && window.Any(x => !prepared.ContainsKey(x.Id) && !preparationErrors.ContainsKey(x.Id) && Translated(x)))
         {
             var token = epoch.Token;
             prepareTask = PrepareAsync(window, token);
-        }
-        else if (prepareTask.IsCompleted && backend is IStagedVideoPreparation staged)
-        {
-            // Window audio is ready: translate the rest of the source in short batches so the
-            // next Tick can return to window preparation within one or two requests.
-            var ahead = cues.Where(x => x.End > position && !translations.ContainsKey(x.Id) && !translationErrors.ContainsKey(x.Id))
-                .Take(4).ToArray();
-            if (ahead.Length > 0) prepareTask = TranslateAheadAsync(staged, ahead, epoch.Token);
         }
         foreach (var cue in cues.Where(x => x.End <= position && x.End > position - 2 && !attempted.Contains(x.Id)))
         {
@@ -96,7 +96,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         if (current is null)
         {
             Caption?.Invoke(new("gap", "", "", false));
-            Status?.Invoke($"Đang chuẩn bị: {prepared.Count}/{window.Length} đoạn phía trước"); return;
+            Status?.Invoke($"Đang chuẩn bị: {prepared.Count}/{window.Length} đoạn phía trước{TranslatedStatus()}"); return;
         }
         prepared.TryGetValue(current.Id, out var ready);
         string? vietnamese = ready?.Vietnamese ?? translations.GetValueOrDefault(current.Id);
@@ -104,8 +104,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         if (preparationErrors.TryGetValue(current.Id, out var error) && errors.Add(current.Id))
             Progress?.Invoke(current.Id, "Lỗi chuẩn bị • " + error);
         if (vietnamese is not null && announced.Add(current.Id)) Diagnostics.Mark("video_caption_assigned", current.Id, new { position, audio = ready is not null });
-        string translated = backend is IStagedVideoPreparation ? $" • đã dịch trước {translations.Count}/{cues.Count}" : "";
-        Status?.Invoke($"Đã chuẩn bị {prepared.Count}/{window.Length} đoạn{translated} • {position:0.00}s • {rate:0.##}×");
+        Status?.Invoke($"Đã chuẩn bị {prepared.Count}/{window.Length} đoạn{TranslatedStatus()} • {position:0.00}s • {rate:0.##}×");
         if (!playing || !Reading || ready is null || attempted.Contains(current.Id) || !playTask.IsCompleted) return;
         attempted.Add(current.Id); active = current;
         playback.Dispose(); playback = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -115,6 +114,10 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         Progress?.Invoke(current.Id, $"Đang đọc • lệch lịch {position - current.Start:+0.000;-0.000;0.000}s (chưa gồm thiết bị)");
         playTask = PlayAsync(ready, (PlaybackBoundary(current) - position) / rate, playback.Token, Interlocked.Increment(ref playbackRevision));
     }
+    // Staged audio waits for the look-ahead translation; a failed translation is retried here so its error surfaces.
+    private bool Translated(SubtitleCue cue) => backend is not IStagedVideoPreparation
+        || translations.ContainsKey(cue.Id) || translationErrors.ContainsKey(cue.Id);
+    private string TranslatedStatus() => backend is IStagedVideoPreparation ? $" • đã dịch trước {translations.Count}/{cues.Count}" : "";
     private double PlaybackBoundary(SubtitleCue cue) => Math.Min(cue.End,
         cues.Where(x => x.Start > cue.Start).Select(x => x.Start).DefaultIfEmpty(cue.End).Min());
     private async Task PrepareAsync(SubtitleCue[] window, CancellationToken token)
@@ -122,7 +125,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         foreach (var cue in window)
         {
             if (token.IsCancellationRequested) return;
-            if (prepared.ContainsKey(cue.Id) || preparationErrors.ContainsKey(cue.Id)) continue;
+            if (prepared.ContainsKey(cue.Id) || preparationErrors.ContainsKey(cue.Id) || !Translated(cue)) continue;
             try
             {
                 PreparedCue result;
@@ -149,6 +152,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             {
                 string vietnamese = await staged.TranslateAsync(cue, token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested) translations[cue.Id] = vietnamese;
+                Diagnostics.Mark("video_translated_ahead", cue.Id);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch { if (!token.IsCancellationRequested) translationErrors[cue.Id] = true; } // Window preparation retries and reports it.
@@ -159,7 +163,9 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         try
         {
             if (backend is IStagedVideoPreparation staged) await staged.PlayAsync(cue.Audio, slotSeconds, token).ConfigureAwait(false);
-            else await backend.PlayAsync(cue.Audio, token).ConfigureAwait(false); if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Đã đọc"); }
+            else await backend.PlayAsync(cue.Audio, token).ConfigureAwait(false);
+            if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Đã đọc");
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Cắt giọng • hết khoảng phát"); }
         catch { if (revision == Interlocked.Read(ref playbackRevision)) Progress?.Invoke(cue.Cue.Id, "Lỗi thiết bị phát"); }
     }
@@ -174,7 +180,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     {
         if (disposed) return;
         disposed = true; Interrupt("Đã dừng"); lifetime.Cancel(); epoch.Cancel();
-        await Task.WhenAll(prepareTask, playTask).ConfigureAwait(false);
+        await Task.WhenAll(prepareTask, translateTask, playTask).ConfigureAwait(false);
         epoch.Dispose(); playback.Dispose(); lifetime.Dispose(); prepared.Clear();
     }
 }

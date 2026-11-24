@@ -68,49 +68,7 @@ public sealed class VideoWindow : Window
             var backend = youtubeLocal = new YouTubeLocalBackend(LocalModels.Discover());
             return (backend.TranslateAsync, backend);
         });
-        Title = "Xem video • LiveCaptionVN"; Width = 1080; Height = 860; MinWidth = 720; MinHeight = 650;
-        var root = new DockPanel { Margin = new Thickness(16) }; Content = root;
-        var tools = new WrapPanel(); DockPanel.SetDock(tools, Dock.Top); root.Children.Add(tools);
-        Button Add(string text, Action action)
-        {
-            var b = new Button { Content = text, Margin = new Thickness(3), Padding = new Thickness(9, 6, 9, 6) };
-            b.Click += (_, _) => action(); tools.Children.Add(b); return b;
-        }
-        Add("Mở video trong máy", OpenVideo);
-        Add("Mở SRT tiếng Anh", OpenSrt);
-        Add("Chuẩn bị", () => _ = PrepareSafelyAsync());
-        Add("Bắt đầu / tiếp tục", () => _ = PlayAsync());
-        Add("Tạm dừng", Pause);
-        Add("Dừng", () => _ = StopAsync());
-        Add("Kết nối YouTube", ConnectBrowser);
-        Add("Chuyển sang trực tiếp", () => _ = UseLiveAsync());
-        Add("Phụ đề nổi", ShowOverlay);
-        tools.Children.Add(read);
-        tools.Children.Add(youtubeVoice);
-        youtubeVoice.SelectionChanged += (_, _) => selectedVoice = (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice;
-        var speeds = new ComboBox { Width = 75, Margin = new Thickness(4), ItemsSource = new[] { .5, .75, 1, 1.25, 1.5, 2 }, SelectedItem = 1d };
-        speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên YouTube; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); };
-        tools.Children.Add(speeds);
-        var bottom = new StackPanel(); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
-        bottom.Children.Add(pair);
-        var copy = new Button { Content = "Chép mã ghép nối", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4) };
-        copy.Click += (_, _) => { if (bridge is not null) { Clipboard.SetText(bridge.Token); status.Text = "Đã chép mã. Dán vào tiện ích LiveCaptionVN trên tab YouTube."; } };
-        bottom.Children.Add(copy); bottom.Children.Add(sourceStatus); bottom.Children.Add(status); bottom.Children.Add(clock);
-        var history = new ListBox { ItemsSource = captions.History, Height = 150, Margin = new Thickness(4) };
-        var template = new DataTemplate(typeof(CaptionLine));
-        var container = new FrameworkElementFactory(typeof(StackPanel));
-        foreach (var property in new[] { "Time", "English", "Vietnamese", "Reading" })
-        {
-            var text = new FrameworkElementFactory(typeof(TextBlock));
-            var binding = new System.Windows.Data.Binding(property);
-            if (property == "English") binding.StringFormat = "Anh: {0}";
-            if (property == "Vietnamese") binding.StringFormat = "Việt: {0}";
-            text.SetBinding(TextBlock.TextProperty, binding);
-            text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-            container.AppendChild(text);
-        }
-        template.VisualTree = container; history.ItemTemplate = template; bottom.Children.Add(history);
-        var center = new StackPanel(); root.Children.Add(center); center.Children.Add(media); center.Children.Add(seek); center.Children.Add(english); center.Children.Add(vietnamese);
+        BuildLayout();
         media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
         media.MediaEnded += (_, _) => { playing = false; Tick(); };
         media.MediaFailed += (_, e) => { Pause(); status.Text = "Không mở được video: " + e.ErrorException.Message + " • Thử MP4 H.264/AAC."; };
@@ -122,11 +80,326 @@ public sealed class VideoWindow : Window
         read.Unchecked += (_, _) => { engine?.SetReading(false); Tick(); };
         timer.Tick += (_, _) => Tick(); timer.Start();
         Closing += OnClosing;
+        ApplyMode();
+    }
+
+    // Same shell as the main window: oxblood rail, page bar, the mode's work area,
+    // the current entry (English headword, Vietnamese sense) and the history column.
+    private readonly AppRail rail = new();
+    private readonly TextBlock pageTitle = new();
+    private readonly Border pairingPanel = new();
+    private readonly Border playerPanel = new();
+    private Border now = new();
+    private readonly TextBlock nowLabel = new();
+    private string nowId = "";
+    private System.Windows.Data.ListCollectionView? historyView;
+    private readonly ComboBox speeds = new() { Width = 92, ItemsSource = new[] { .5, .75, 1, 1.25, 1.5, 2 }, SelectedItem = 1d, ToolTip = "Tốc độ video", ItemStringFormat = "{0}×" };
+    private readonly Button copy = new() { Content = "Chép mã" };
+    private readonly Button muteButton = new() { Content = "Tắt giọng đọc" };
+    private readonly Button stopSession = new() { Content = "Dừng phiên" };
+    private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, Visibility = Visibility.Collapsed };
+    private readonly TextBlock entryNumber = new();
+    private readonly Border wipeTrack = new() { Height = 3, Margin = new Thickness(0, 14, 0, 0) };
+    private readonly System.Windows.Shapes.Rectangle wipeFill = new() { HorizontalAlignment = HorizontalAlignment.Left, RenderTransformOrigin = new Point(0, 0.5), RenderTransform = new ScaleTransform(0, 1) };
+    private readonly Border emptyPlayer = new();
+    private SubtitleCue? entryCue;
+    private void BuildLayout()
+    {
+#pragma warning disable WPF0001 // Fluent theme gives native Windows 11 combo boxes, check boxes and scroll bars.
+        ThemeMode = ThemeMode.Light;
+#pragma warning restore WPF0001
+        Resources.MergedDictionaries.Add(Theme.Resources);
+        Title = "LiveCaptionVN • YouTube và video"; Width = 1180; Height = 880; MinWidth = 900; MinHeight = 680;
+        Background = Theme.Brush("Paper"); Foreground = Theme.Brush("Ink"); FontFamily = Theme.Font("UiFont"); FontSize = 14;
+        var shell = new Grid();
+        shell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        shell.ColumnDefinitions.Add(new ColumnDefinition());
+        Content = shell;
+        rail.Navigate += mode => ShowMode(mode);
+        rail.OverlayRequested += ShowOverlay;
+        shell.Children.Add(rail);
+
+        var main = new Grid();
+        foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star) })
+            main.RowDefinitions.Add(new RowDefinition { Height = height });
+        Grid.SetColumn(main, 1);
+        shell.Children.Add(main);
+
+        // Page bar: title, source and status on the left; voice, speed and reading on the right.
+        var bar = new Border { Background = Theme.Brush("Panel"), BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 14, 28, 14) };
+        var barDock = new DockPanel();
+        bar.Child = barDock;
+        var barTools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        DockPanel.SetDock(barTools, Dock.Right);
+        youtubeVoice.Width = 150; youtubeVoice.Margin = new Thickness(0, 0, 10, 0);
+        System.Windows.Automation.AutomationProperties.SetName(youtubeVoice, "Giọng đọc");
+        youtubeVoice.SelectionChanged += (_, _) => { selectedVoice = (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice; SyncVoice(); };
+        speeds.Margin = new Thickness(0, 0, 14, 0);
+        speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên YouTube; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); SyncVoice(); };
+        read.Margin = new Thickness(0); read.VerticalAlignment = VerticalAlignment.Center;
+        read.Visibility = Visibility.Collapsed; // State holder; the page bar shows it as a button.
+        muteButton.Style = Theme.Style("ActionButton"); muteButton.Margin = new Thickness(0, 0, 8, 0);
+        muteButton.Click += (_, _) => read.IsChecked = read.IsChecked != true;
+        read.Checked += (_, _) => SyncVoice(); read.Unchecked += (_, _) => SyncVoice();
+        stopSession.Style = Theme.Style("PrimaryButton"); stopSession.MinWidth = 112;
+        stopSession.Click += (_, _) => _ = StopAsync();
+        barTools.Children.Add(youtubeVoice); barTools.Children.Add(speeds); barTools.Children.Add(read); barTools.Children.Add(muteButton); barTools.Children.Add(stopSession);
+        barDock.Children.Add(barTools);
+        var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        pageTitle.FontFamily = Theme.Font("CaptionFont"); pageTitle.FontSize = 20; pageTitle.FontWeight = FontWeights.SemiBold;
+        sourceStatus.Style = Theme.Style("Note"); sourceStatus.Foreground = Theme.Brush("Ink"); sourceStatus.Margin = new Thickness(0, 3, 0, 0);
+        status.Style = Theme.Style("Note"); status.Margin = new Thickness(0, 2, 0, 0);
+        var progressRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        progress.Width = 140; progress.Height = 4; progress.Margin = new Thickness(10, 0, 0, 0); progress.VerticalAlignment = VerticalAlignment.Center;
+        progress.Foreground = Theme.Brush("Reading"); progress.Background = Theme.Brush("Track"); progress.BorderThickness = new Thickness(0);
+        System.Windows.Automation.AutomationProperties.SetName(progress, "Tiến độ dịch trước");
+        status.Margin = new Thickness(0);
+        progressRow.Children.Add(status); progressRow.Children.Add(progress);
+        heading.Children.Add(pageTitle); heading.Children.Add(sourceStatus); heading.Children.Add(progressRow);
+        barDock.Children.Add(heading);
+        main.Children.Add(bar);
+
+        // YouTube before pairing: three steps and the code, with the copy action next to it.
+        pairingPanel.BorderBrush = Theme.Brush("Rule"); pairingPanel.BorderThickness = new Thickness(0, 0, 0, 1);
+        pairingPanel.Padding = new Thickness(28, 22, 28, 24); pairingPanel.Background = Theme.Brush("Paper");
+        var pairing = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left };
+        pairing.Children.Add(new TextBlock { Text = "Ghép nối với Chrome hoặc Edge", FontFamily = Theme.Font("CaptionFont"), FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
+        string[] steps =
+        [
+            "Cài tiện ích LiveCaptionVN (thư mục browser-extension), rồi tải lại tab YouTube.",
+            "Chép mã bên dưới, mở tiện ích trên tab video, dán mã và bấm “Dịch video này”.",
+            "Bật phụ đề tiếng Anh (CC) trên YouTube. App sẽ dịch trước toàn bộ phụ đề của video."
+        ];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var number = new TextBlock { Text = (i + 1).ToString(), Width = 26, FontFamily = Theme.Font("CaptionFont"), FontWeight = FontWeights.Bold, Foreground = Theme.Brush("Oxblood") };
+            row.Children.Add(number);
+            row.Children.Add(new TextBlock { Text = steps[i], TextWrapping = TextWrapping.Wrap, FontSize = 14 });
+            pairing.Children.Add(row);
+        }
+        var codeRow = new DockPanel { Margin = new Thickness(26, 8, 0, 0) };
+        copy.Style = Theme.Style("PrimaryButton"); copy.Margin = new Thickness(10, 0, 0, 0); copy.MinWidth = 104;
+        copy.Click += (_, _) => CopyPairingCode();
+        DockPanel.SetDock(copy, Dock.Right);
+        codeRow.Children.Add(copy);
+        pair.MinWidth = 0; pair.FontFamily = new FontFamily("Cascadia Mono, Consolas"); pair.FontSize = 14; pair.Padding = new Thickness(8, 6, 8, 6);
+        pair.VerticalContentAlignment = VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(pair, "Mã ghép nối");
+        codeRow.Children.Add(pair);
+        pairing.Children.Add(codeRow);
+        pairingPanel.Child = pairing;
+        Grid.SetRow(pairingPanel, 1);
+        main.Children.Add(pairingPanel);
+
+        // Video & SRT: the player, its seek bar and the transport actions.
+        playerPanel.BorderBrush = Theme.Brush("Rule"); playerPanel.BorderThickness = new Thickness(0, 0, 0, 1);
+        playerPanel.Padding = new Thickness(28, 16, 28, 14);
+        var player = new StackPanel();
+        media.Height = 300;
+        var screen = new Border { Background = Brushes.Black, Child = media };
+        player.Children.Add(screen);
+        // Before a file opens, the player is an empty state with its one action, not a black block.
+        emptyPlayer.BorderBrush = Theme.Brush("Rule"); emptyPlayer.BorderThickness = new Thickness(1);
+        emptyPlayer.Background = Theme.Brush("Panel"); emptyPlayer.Padding = new Thickness(24, 22, 24, 22);
+        var emptyText = new StackPanel();
+        emptyText.Children.Add(new TextBlock { Text = "Chưa mở video", FontFamily = Theme.Font("CaptionFont"), FontSize = 17, FontWeight = FontWeights.SemiBold });
+        emptyText.Children.Add(new TextBlock { Text = "Mở một video trong máy; app tự nhận tệp SRT tiếng Anh cùng tên, chuẩn bị bản dịch và giọng đọc trước khi phát.", Style = Theme.Style("Note"), Margin = new Thickness(0, 4, 0, 14), MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Left });
+        var openFirst = new Button { Content = "Mở video trong máy", Style = Theme.Style("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left };
+        openFirst.Click += (_, _) => OpenVideo();
+        emptyText.Children.Add(openFirst);
+        emptyPlayer.Child = emptyText;
+        player.Children.Add(emptyPlayer);
+        seek.Margin = new Thickness(0, 10, 0, 6);
+        System.Windows.Automation.AutomationProperties.SetName(seek, "Vị trí video");
+        player.Children.Add(seek);
+        var transport = new WrapPanel();
+        Button Action(string text, Action action, bool primary = false)
+        {
+            var b = new Button { Content = text, Style = Theme.Style(primary ? "PrimaryButton" : "ActionButton"), Margin = new Thickness(0, 0, 8, 0) };
+            b.Click += (_, _) => action(); transport.Children.Add(b); return b;
+        }
+        Action("Mở video trong máy", OpenVideo);
+        Action("Mở SRT tiếng Anh", OpenSrt);
+        Action("Chuẩn bị", () => _ = PrepareSafelyAsync());
+        Action("Bắt đầu / tiếp tục", () => _ = PlayAsync(), primary: true);
+        Action("Tạm dừng", Pause);
+        Action("Dừng", () => _ = StopAsync());
+        player.Children.Add(transport);
+        transportRow = transport;
+        playerPanel.Child = player;
+        Grid.SetRow(playerPanel, 1);
+        main.Children.Add(playerPanel);
+
+        // The current entry, set like the main window's.
+        now = new Border { Background = Theme.Brush("Panel"), BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 20, 28, 20) };
+        var nowGrid = new Grid();
+        nowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+        nowGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        entryNumber.FontFamily = Theme.Font("CaptionFont"); entryNumber.FontWeight = FontWeights.Bold; entryNumber.FontSize = 15;
+        entryNumber.Foreground = Theme.Brush("Oxblood"); entryNumber.Margin = new Thickness(0, 4, 0, 0);
+        System.Windows.Automation.AutomationProperties.SetName(entryNumber, "Số câu");
+        nowGrid.Children.Add(entryNumber);
+        nowGrid.RowDefinitions.Add(new RowDefinition()); nowGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        nowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
+        var texts = new StackPanel { Margin = new Thickness(0, 0, 24, 0) };
+        english.Style = Theme.Style("Headword"); english.FontSize = 20;
+        vietnamese.Style = Theme.Style("Sense"); vietnamese.Margin = new Thickness(0, 10, 0, 0);
+        vietnamese.ClearValue(TextBlock.ForegroundProperty); english.ClearValue(TextBlock.ForegroundProperty);
+        texts.Children.Add(english); texts.Children.Add(vietnamese);
+        // Reading wipe: how far the video clock is through this sentence's slot.
+        wipeTrack.Background = Theme.Brush("Track");
+        wipeFill.Fill = Theme.Brush("Reading"); wipeFill.Height = 3;
+        wipeFill.SetBinding(WidthProperty, new System.Windows.Data.Binding(nameof(ActualWidth)) { Source = wipeTrack });
+        wipeTrack.Child = wipeFill;
+        Grid.SetRow(wipeTrack, 1); Grid.SetColumn(wipeTrack, 1); wipeTrack.Margin = new Thickness(0, 12, 24, 0);
+        nowGrid.Children.Add(wipeTrack); // Below the scroll area so long sentences never hide it.
+        var scroller = new ScrollViewer { Content = texts, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetColumn(scroller, 1);
+        nowGrid.Children.Add(scroller);
+        var side = new Border { BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(20, 2, 0, 0) };
+        Grid.SetColumn(side, 2); Grid.SetRowSpan(side, 2);
+        clock.Style = Theme.Style("Note"); clock.Margin = new Thickness(0, 8, 0, 0);
+        nowLabel.Style = Theme.Style("UsageLabel");
+        var sideStack = new StackPanel(); sideStack.Children.Add(nowLabel); sideStack.Children.Add(clock);
+        side.Child = sideStack;
+        nowGrid.Children.Add(side);
+        now.Child = nowGrid;
+        Grid.SetRow(now, 2);
+        main.Children.Add(now);
+
+        var head = new DockPanel { Margin = new Thickness(28, 16, 28, 6) };
+        head.Children.Add(new TextBlock { Text = "LỊCH SỬ", Style = Theme.Style("SectionHead") });
+        head.Children.Add(new TextBlock { Text = "mới nhất trước · chỉ giữ trong bộ nhớ", Style = Theme.Style("Note"), FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom });
+        Grid.SetRow(head, 3);
+        main.Children.Add(head);
+        var history = new ListBox
+        {
+            ItemsSource = historyView = new System.Windows.Data.ListCollectionView(captions.History) { Filter = line => ((CaptionLine)line).Id != nowId }, Background = Brushes.Transparent, BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(28, 0, 28, 0), ItemTemplate = (DataTemplate)Theme.Resources["EntryTemplate"],
+            ItemContainerStyle = Theme.Style("EntryItem"), HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(history, ScrollBarVisibility.Disabled);
+        System.Windows.Automation.AutomationProperties.SetName(history, "Lịch sử phụ đề");
+        Grid.SetRow(history, 4);
+        main.Children.Add(history);
+    }
+
+    private WrapPanel? transportRow;
+
+    private static string VideoTime(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"mm\:ss");
+    }
+
+    // Page bar progress in the user's terms: sentences translated ahead, never internal counters.
+    private void ShowProgress(VideoDubEngine current)
+    {
+        if (current.CueCount == 0) { status.Text = ""; progress.Visibility = Visibility.Collapsed; return; }
+        bool staged = trackMode;
+        int done = staged ? current.TranslatedCount : current.ReadyCount;
+        status.Text = staged ? $"Đã dịch trước {done}/{current.CueCount} câu" : $"{current.CueCount} câu phụ đề • đã chuẩn bị giọng {done} câu sắp tới";
+        progress.Visibility = staged ? Visibility.Visible : Visibility.Collapsed;
+        progress.Value = staged ? (double)done / current.CueCount : 0;
+    }
+
+    // § number and reading wipe for the sentence on screen.
+    private void ShowEntry(SubtitleCue? cue)
+    {
+        entryCue = cue;
+        int index = cue is null ? -1 : IndexOf(cue);
+        entryNumber.Text = index < 0 ? "" : $"§ {index + 1}";
+        wipeTrack.Visibility = cue is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateWipe(previousPosition);
+    }
+    private int IndexOf(SubtitleCue cue)
+    {
+        for (int i = 0; i < source.Count; i++) if (ReferenceEquals(source[i], cue) || source[i].Id == cue.Id) return i;
+        return -1;
+    }
+    private void UpdateWipe(double position)
+    {
+        if (entryCue is not { } cue || cue.End <= cue.Start) { ((ScaleTransform)wipeFill.RenderTransform).ScaleX = 0; return; }
+        ((ScaleTransform)wipeFill.RenderTransform).ScaleX = Math.Clamp((position - cue.Start) / (cue.End - cue.Start), 0, 1);
+    }
+
+    private void SyncVoice()
+    {
+        bool on = read.IsChecked == true;
+        muteButton.Content = on ? "Tắt giọng đọc" : "Bật giọng đọc";
+        if (overlay is not null) overlay.Reading = on;
+        rail.SetSummary(!on ? "Tắt" : browserMode ? selectedVoice : "Piper", browserMode ? "Theo khoảng câu" : $"Video {rate:0.##}×", overlay is not null);
+    }
+
+    // The current entry's usage label: its reading state, coloured like the history's.
+    private void ShowNowState(string id, string fallback)
+    {
+        bool changed = nowId != id;
+        nowId = id;
+        if (changed) historyView?.Refresh(); // The sentence on screen joins the history once its turn ends.
+        // The whole current sentence always shows: long ones step down a size instead of clipping.
+        bool longSense = vietnamese.Text.Length > 110;
+        vietnamese.FontSize = longSense ? 24 : 30; vietnamese.LineHeight = longSense ? 32 : 40;
+        english.FontSize = english.Text.Length > 140 ? 17 : 20; english.LineHeight = english.FontSize * 1.4;
+        string? state = readingStates.GetValueOrDefault(id);
+        string? row = captions.History.FirstOrDefault(x => x.Id == id)?.Reading;
+        if (state is null && row is not null && row != "Chưa đọc") state = row;
+        string text = string.IsNullOrEmpty(english.Text) ? "" : state ?? fallback;
+        nowLabel.Text = text;
+        overlay?.Update(english.Text, vietnamese.Text, text);
+        nowLabel.Foreground = (Brush)new ReadingBrushConverter().Convert(text, typeof(Brush), null, System.Globalization.CultureInfo.CurrentCulture);
+    }
+
+    private void CopyPairingCode()
+    {
+        if (bridge is null) ConnectBrowser();
+        if (bridge is null) return; // ConnectBrowser explained why (port in use).
+        Clipboard.SetText(bridge.Token);
+        status.Text = "Đã chép mã. Dán vào tiện ích LiveCaptionVN trên tab YouTube.";
+    }
+
+    // Rail navigation inside this window; "Nghe trực tiếp" hands back to the main window.
+    internal void ShowMode(RailMode mode)
+    {
+        if (mode == RailMode.Live) { _ = UseLiveAsync(); return; }
+        if (mode == RailMode.YouTube && !browserMode) ConnectBrowser();
+        if (mode == RailMode.Video && browserMode)
+        {
+            EndBrowser(); browserMode = false; manualSrt = false; browserId = "";
+            LoadSource([]);
+            pair.Visibility = Visibility.Collapsed;
+            sourceStatus.Text = "Chưa mở video";
+            status.Text = "Mở video trong máy; app tự nhận SRT cùng tên, hoặc mở SRT tiếng Anh.";
+        }
+        ApplyMode();
+    }
+
+    private void ApplyMode()
+    {
+        bool paired = browserMode && browserSession != Guid.Empty;
+        rail.Active = browserMode ? RailMode.YouTube : RailMode.Video;
+        rail.SetState(RailMode.YouTube, paired ? "Đã ghép nối với trình duyệt" : browserMode ? "Chờ ghép nối" : "Qua tiện ích Chrome / Edge");
+        pageTitle.Text = browserMode ? "YouTube" : "Video & SRT";
+        pairingPanel.Visibility = browserMode && !paired ? Visibility.Visible : Visibility.Collapsed;
+        playerPanel.Visibility = browserMode ? Visibility.Collapsed : Visibility.Visible;
+        now.Visibility = (browserMode ? paired : source.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+        youtubeVoice.Visibility = browserMode ? Visibility.Visible : Visibility.Collapsed;
+        speeds.Visibility = browserMode ? Visibility.Collapsed : Visibility.Visible;
+        copy.IsEnabled = bridge is not null;
+        stopSession.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+        bool hasVideo = media.Source is not null;
+        if (media.Parent is FrameworkElement screen) screen.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
+        seek.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
+        if (transportRow is not null) transportRow.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
+        emptyPlayer.Visibility = hasVideo ? Visibility.Collapsed : Visibility.Visible;
+        if (engine is null || engine.CueCount == 0) progress.Visibility = Visibility.Collapsed;
+        SyncVoice();
     }
     private void Ui(Action action) { if (!closing && !Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(() => { if (!closing) action(); })); }
     private void ShowOverlay()
     {
-        if (overlay is null) { overlay = new CaptionOverlay(() => read.IsChecked = read.IsChecked != true); overlay.Closed += (_, _) => overlay = null; overlay.Show(); }
+        if (overlay is null) { overlay = new CaptionOverlay(() => read.IsChecked = read.IsChecked != true); overlay.Closed += (_, _) => { overlay = null; SyncVoice(); }; overlay.Show(); SyncVoice(); }
         else overlay.Activate();
         overlay.Update(english.Text, vietnamese.Text);
     }
@@ -141,7 +414,7 @@ public sealed class VideoWindow : Window
         EndBrowser(); Pause(); browserMode = false; browserId = ""; manualSrt = false;
         youtubeVoice.Visibility = Visibility.Collapsed;
         media.Source = new Uri(Path.GetFullPath(path)); media.Pause(); media.Position = TimeSpan.Zero; previousPosition = 0;
-        sourceStatus.Text = path;
+        sourceStatus.Text = Path.GetFileName(path); ApplyMode();
         LoadSource([]);
         string srt = Path.ChangeExtension(path, ".srt");
         if (File.Exists(srt)) LoadSrt(srt); else status.Text = "Chưa có SRT. Mở SRT hoặc chuyển sang Phiên dịch trực tiếp (trình phát ngoài app).";
@@ -166,7 +439,9 @@ public sealed class VideoWindow : Window
     private void LoadSource(IReadOnlyList<SubtitleCue> cues)
     {
         source = cues; trackMode = false; readingStates.Clear(); captions.Reset(); english.Text = ""; vietnamese.Text = "";
+        ShowEntry(null); nowLabel.Text = "";
         engine?.Load(source); Tick(true);
+        ApplyMode();
     }
     internal async Task PrepareSafelyAsync()
     {
@@ -193,21 +468,25 @@ public sealed class VideoWindow : Window
             captions.Reset(); readingStates.Clear();
             engine = new VideoDubEngine(backend);
             var current = engine;
-            current.Status += text => Ui(() => { if (engine == current) status.Text = text; });
+            current.Status += _ => Ui(() => { if (engine == current) ShowProgress(current); });
             current.Caption += value =>
             {
                 // Tick is on the UI thread; this assignment precedes scheduled playback.
                 if (engine != current || closing) return;
                 english.Text = value.English; vietnamese.Text = value.Vietnamese;
-                if (value.IsFinal) captions.Apply(value);
-                overlay?.Update(value.English, value.Vietnamese);
+                if (value.IsFinal && captions.Apply(value, VideoTime(source.FirstOrDefault(x => x.Id == value.Id)?.Start ?? previousPosition))
+                    && readingStates.TryGetValue(value.Id, out var known))
+                    captions.MarkReading(value.Id, known);
+                ShowNowState(value.Id, value.IsFinal ? "đã dịch trước" : "đang chuẩn bị bản dịch");
+                ShowEntry(source.FirstOrDefault(x => x.Id == value.Id));
+                overlay?.Update(value.English, value.Vietnamese, nowLabel.Text);
             };
-            current.Progress += (id, text) => Ui(() => { if (engine == current) { readingStates[id] = text; captions.MarkReading(id, text); } });
+            current.Progress += (id, text) => Ui(() => { if (engine == current) { readingStates[id] = text; captions.MarkReading(id, text); if (id == nowId) ShowNowState(id, text); } });
             current.Prepared += cue => Ui(() =>
             {
                 if (engine != current || !source.Contains(cue.Cue)) return;
-                captions.Apply(new(cue.Cue.Id, cue.Cue.English, cue.Vietnamese, true));
-                captions.MarkReading(cue.Cue.Id, readingStates.GetValueOrDefault(cue.Cue.Id, "Đã chuẩn bị • chờ mốc video"));
+                // History is a reading record: prepared cues wait for their turn, they get no row yet.
+                readingStates.TryAdd(cue.Cue.Id, "Đã chuẩn bị • chờ mốc video");
             });
             current.SetReading(read.IsChecked == true); current.Load(source); Tick(true);
         }
@@ -276,6 +555,7 @@ public sealed class VideoWindow : Window
         clock.Text = $"{position:0.00} giây • {speed:0.##}× • {(browserMode ? "đồng hồ YouTube" : "đồng hồ video cục bộ")}";
         if (!browserMode || manualSrt || trackMode)
             engine?.Tick(position, isPlaying, speed, discontinuity || position < previousPosition - .25 || Math.Abs(position - previousPosition) > 1);
+        UpdateWipe(position);
         previousPosition = position;
     }
     internal string? BrowserToken => bridge?.Token;
@@ -289,12 +569,13 @@ public sealed class VideoWindow : Window
         {
             var candidate = new BrowserBridge();
             try { candidate.Start(); bridge = candidate; }
-            catch (System.Net.Sockets.SocketException) { _ = candidate.DisposeAsync(); status.Text = "Cổng 18765 đang bận. Đóng phiên kết nối cũ rồi thử lại."; return; }
+            catch (System.Net.Sockets.SocketException) { _ = candidate.DisposeAsync(); status.Text = "Cổng 18765 đang bận. Đóng phiên kết nối cũ rồi thử lại."; ApplyMode(); return; }
             bridge.Snapshot += snapshot => Ui(() => AcceptBrowser(snapshot));
         }
         pair.Text = bridge.Token; pair.Visibility = Visibility.Visible;
-        sourceStatus.Text = "YouTube • ghép nối tiện ích Chrome/Edge bằng mã phía dưới";
-        status.Text = "Dán mã vào tiện ích tại tab YouTube và bấm Dịch video này.";
+        sourceStatus.Text = "Chưa ghép nối với trình duyệt";
+        status.Text = "";
+        ApplyMode();
     }
     private void AcceptBrowser(BrowserSnapshot snapshot)
     {
@@ -308,6 +589,7 @@ public sealed class VideoWindow : Window
             if (browserDub is null) PrepareBrowser();
             else status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
             if (youtubeLocal is { } backend) _ = WarmBrowserAsync(backend);
+            ApplyMode();
             return;
         }
         if (browserSession == Guid.Empty || snapshot.SessionId != browserSession) return;
@@ -324,7 +606,7 @@ public sealed class VideoWindow : Window
         if (snapshot.Generation < browserGeneration) return;
         bool reset = changed || snapshot.Generation != browserGeneration || snapshot.Seeking;
         browser = snapshot; lastBrowser.Restart();
-        if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "YouTube • " + browserId; }
+        if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video YouTube"; }
         if (reset)
         {
             if (changed || snapshot.Generation != browserGeneration) lastLiveCue = 0;
@@ -335,7 +617,7 @@ public sealed class VideoWindow : Window
         if (!manualSrt && snapshot.Captions is { Length: > 0 } track) LoadTrack(track);
         if (manualSrt) return;
         if (reconnected && status.Text.StartsWith("Mất cập nhật", StringComparison.Ordinal)) status.Text = "";
-        sourceStatus.Text = "YouTube • " + browserId + " • " + (snapshot.CaptionStatus switch
+        sourceStatus.Text = "Video YouTube • " + (snapshot.CaptionStatus switch
         {
             "enable" => "Bật CC tiếng Anh trên YouTube",
             "unavailable" => "Video không có phụ đề tiếng Anh",
@@ -345,7 +627,7 @@ public sealed class VideoWindow : Window
         if (trackMode)
         {
             // The whole track is known; on-screen captions would only duplicate it.
-            sourceStatus.Text = $"YouTube • {browserId} • Đã nhận toàn bộ phụ đề ({source.Count} câu) • dịch trước";
+            sourceStatus.Text = $"Video YouTube • Đã nhận toàn bộ phụ đề ({source.Count} câu)";
             return;
         }
         if (snapshot.Seeking || snapshot.LiveCaptions is null) return;
@@ -383,11 +665,12 @@ public sealed class VideoWindow : Window
             browserDub = new BrowserDub(translate, audio,
                 update =>
                 {
-                    captions.Apply(update);
+                    captions.Apply(update, VideoTime(previousPosition));
                     english.Text = update.English; vietnamese.Text = update.Vietnamese;
+                    ShowNowState(update.Id, "đã dịch");
                     overlay?.Update(update.English, update.Vietnamese);
                 },
-                (id, text) => Ui(() => captions.MarkReading(id, text)),
+                (id, text) => Ui(() => { captions.MarkReading(id, text); if (id == nowId) ShowNowState(id, text); }),
                 text =>
                 {
                     long revision = Interlocked.Read(ref browserRevision);
@@ -423,6 +706,7 @@ public sealed class VideoWindow : Window
         browserSession = Guid.Empty; browser = null; lastLiveCue = 0;
         ResetBrowserCaptions();
         browserDub?.SetPlayback(false, read.IsChecked == true);
+        ApplyMode();
     }
     internal void SetPlaybackRate(double value)
     {

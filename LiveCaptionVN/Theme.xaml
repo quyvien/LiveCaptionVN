@@ -1,0 +1,232 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:LiveCaptionVN">
+  <!-- Từ điển Anh–Việt: oxblood bookcloth rail, paper work area, hairline rules, no shadows. -->
+  <Color x:Key="OxbloodColor">#6B1E24</Color>
+  <SolidColorBrush x:Key="Oxblood" Color="{StaticResource OxbloodColor}"/>
+  <SolidColorBrush x:Key="OxbloodHover" Color="#7D2B31"/>
+  <SolidColorBrush x:Key="OxbloodPressed" Color="#561419"/>
+  <SolidColorBrush x:Key="RailRule" Color="#8A3A40"/>
+  <SolidColorBrush x:Key="RailText" Color="#F7EEEE"/>
+  <SolidColorBrush x:Key="RailMuted" Color="#DCC0C3"/>
+  <SolidColorBrush x:Key="Paper" Color="#F6F6F3"/>
+  <SolidColorBrush x:Key="Panel" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Ink" Color="#1B1A19"/>
+  <SolidColorBrush x:Key="Muted" Color="#5E5A55"/>
+  <SolidColorBrush x:Key="Faint" Color="#6B665F"/>
+  <SolidColorBrush x:Key="Rule" Color="#D8D6D0"/>
+  <SolidColorBrush x:Key="RuleSoft" Color="#E9E7E2"/>
+  <SolidColorBrush x:Key="Hover" Color="#F1EFEB"/>
+  <SolidColorBrush x:Key="Reading" Color="#2F5D8A"/>
+  <SolidColorBrush x:Key="Late" Color="#8F5A0A"/>
+  <SolidColorBrush x:Key="Skipped" Color="#B42318"/>
+  <SolidColorBrush x:Key="Track" Color="#E4E2DC"/>
+
+  <!-- Captions: Be Vietnam Pro when bundled under Fonts/, otherwise Segoe UI Variable. -->
+  <FontFamily x:Key="CaptionFont">pack://application:,,,/LiveCaptionVN;component/Fonts/#Be Vietnam Pro, Segoe UI Variable Display, Segoe UI</FontFamily>
+  <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+  <local:ReadingBrushConverter x:Key="ReadingBrush"/>
+  <local:ShortTimeConverter x:Key="ShortTime"/>
+
+  <Style x:Key="Focus">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-3" RadiusX="5" RadiusY="5" Stroke="{DynamicResource Reading}" StrokeThickness="2"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Secondary action: paper button with a full hairline border. -->
+  <Style x:Key="ActionButton" TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Background" Value="{DynamicResource Panel}"/>
+    <Setter Property="BorderBrush" Value="#C9C6BF"/>
+    <Setter Property="Padding" Value="14,7"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource RuleSoft}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- The one primary action per screen, in the rail's bookcloth. -->
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource ActionButton}">
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="Background" Value="{DynamicResource Oxblood}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Oxblood}"/>
+    <Setter Property="Padding" Value="18,7"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource OxbloodHover}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource OxbloodPressed}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value="0.4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Rail navigation: a radio group; Content is the mode, Tag its one-line state. -->
+  <Style x:Key="RailNav" TargetType="RadioButton">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="Foreground" Value="{DynamicResource RailText}"/>
+    <Setter Property="Margin" Value="0,0,0,2"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Box" Background="Transparent" CornerRadius="4" Padding="12,9">
+            <StackPanel>
+              <TextBlock x:Name="Title" Text="{TemplateBinding Content}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource RailText}"/>
+              <TextBlock x:Name="Sub" Text="{TemplateBinding Tag}" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource RailMuted}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource OxbloodHover}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource Paper}"/>
+              <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource Ink}"/>
+              <Setter TargetName="Sub" Property="Foreground" Value="{DynamicResource Oxblood}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Quiet action inside the rail. -->
+  <Style x:Key="RailButton" TargetType="Button" BasedOn="{StaticResource ActionButton}">
+    <Setter Property="Foreground" Value="{DynamicResource RailText}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource RailRule}"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource OxbloodHover}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="SectionHead" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Oxblood}"/>
+  </Style>
+  <Style x:Key="Headword" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource CaptionFont}"/>
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="LineHeight" Value="30"/>
+  </Style>
+  <Style x:Key="Sense" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource CaptionFont}"/>
+    <Setter Property="FontSize" Value="30"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Foreground" Value="#14130F"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="LineHeight" Value="40"/>
+  </Style>
+  <Style x:Key="UsageLabel" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource CaptionFont}"/>
+    <Setter Property="FontStyle" Value="Italic"/>
+    <Setter Property="FontSize" Value="16"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Foreground" Value="{DynamicResource Reading}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Note" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+
+  <!-- One history entry: time, bold English headword, Vietnamese sense, italic reading label. -->
+  <DataTemplate x:Key="EntryTemplate">
+    <Border BorderBrush="{DynamicResource RuleSoft}" BorderThickness="0,0,0,1" Padding="0,10">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Time, Converter={StaticResource ShortTime}}" FontFamily="{StaticResource UiFont}" FontSize="12" Foreground="{DynamicResource Faint}" Margin="0,2,0,0"/>
+        <StackPanel Grid.Column="1">
+          <TextBlock Text="{Binding English}" FontFamily="{StaticResource CaptionFont}" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+          <TextBlock Text="{Binding Vietnamese}" FontFamily="{StaticResource CaptionFont}" FontSize="15.5" TextWrapping="Wrap" Margin="0,2,0,2" Foreground="{DynamicResource Ink}"/>
+          <TextBlock Text="{Binding Reading}" FontFamily="{StaticResource CaptionFont}" FontStyle="Italic" FontSize="12.5" TextWrapping="Wrap"
+                     Foreground="{Binding Reading, Converter={StaticResource ReadingBrush}}"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </DataTemplate>
+
+  <!-- Action on the floating caption's ink ground. -->
+  <Style x:Key="OverlayButton" TargetType="Button" BasedOn="{StaticResource ActionButton}">
+    <Setter Property="Foreground" Value="#F2F0EC"/>
+    <Setter Property="Background" Value="#2A2826"/>
+    <Setter Property="BorderBrush" Value="#4A4642"/>
+    <Setter Property="Padding" Value="12,4"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#3A3633"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Background" Value="#1F1D1B"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- History rows are read, not selected: no selection chrome. -->
+  <Style x:Key="EntryItem" TargetType="ListBoxItem">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

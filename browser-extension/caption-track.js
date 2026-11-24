@@ -55,7 +55,7 @@
   const originalFetch = window.fetch;
   window.fetch = function (input, ...rest) {
     const result = originalFetch.call(this, input, ...rest);
-    const url = typeof input === 'string' ? input : input?.url;
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
     if (/\/api\/timedtext/.test(url || '')) {
       result.then(response => response.clone().text()).then(text => accept(url, text)).catch(() => {});
     }

@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         this.createSession = createSession;
         builtInAudio = createReadbackAudio is null;
         this.createReadbackAudio = createReadbackAudio ?? CreateReadbackAudio;
+        Resources.MergedDictionaries.Add(Theme.Resources);
         InitializeComponent();
         LocalVoiceBox.SelectedIndex = VieNeuReadbackAudio.IsInstalled(LocalModels.Discover()) ? 0 : 2;
         var arguments = Environment.GetCommandLineArgs();
@@ -49,9 +50,17 @@ public partial class MainWindow : Window
         HoaiMyItem.Visibility = NamMinhItem.Visibility = this.revealAzureOptions ? Visibility.Visible : Visibility.Collapsed;
         if (arguments.Contains("--azure")) ModeBox.SelectedIndex = 2;
         if (arguments.Contains("--mock")) { ModeBox.SelectedIndex = 1; ReadCheck.IsChecked = false; }
+        // Test sources stay behind --dev; with one source left, the picker is hidden.
+        bool developer = arguments.Contains("--dev") || arguments.Contains("--mock");
+        LevelModeItem.Visibility = MockModeItem.Visibility = developer ? Visibility.Visible : Visibility.Collapsed;
+        SourcePanel.Visibility = developer || this.revealAzureOptions ? Visibility.Visible : Visibility.Collapsed;
         HistoryList.ItemsSource = captions.History;
+        Rail.Active = RailMode.Live;
+        Rail.Navigate += mode => { Rail.Active = RailMode.Live; if (mode != RailMode.Live) _ = OpenVideoAsync(mode); };
+        Rail.OverlayRequested += () => Overlay_Click(this, new RoutedEventArgs());
         UpdateModeControls();
         uiReady = true;
+        UpdateRailSummary();
         UpdatePrivacy();
     }
 
@@ -60,24 +69,35 @@ public partial class MainWindow : Window
         if (overlay is null)
         {
             overlay = new CaptionOverlay(() => ReadCheck.IsChecked = ReadCheck.IsChecked != true);
-            overlay.Closed += (_, _) => overlay = null;
-            overlay.Show();
+            overlay.Closed += (_, _) => { overlay = null; UpdateRailSummary(); };
+            overlay.Show(); UpdateRailSummary();
+            overlay.Reading = ReadCheck.IsChecked == true;
         }
         else overlay.Activate();
         RenderCaption();
     }
 
-    private async void Video_Click(object sender, RoutedEventArgs e)
+    // YouTube and Video & SRT live in the video window; it shares this rail.
+    private async Task OpenVideoAsync(RailMode mode)
     {
-        if (videoWindow is not null) { videoWindow.Activate(); return; }
+        if (videoWindow is not null) { videoWindow.ShowMode(mode); videoWindow.Activate(); return; }
         stopRequested = true; session?.RequestStop(); CancelReading();
         await StopSessionAsync();
         if (closing || videoWindow is not null) return;
         overlay?.Close();
-        videoWindow = new VideoWindow();
-        videoWindow.Closed += (_, _) => videoWindow = null;
-        videoWindow.Fallback += () => { ModeBox.SelectedIndex = 3; StatusText.Text = "Phát YouTube, rồi bấm Bắt đầu để phiên dịch trực tiếp."; Activate(); };
+        // One app, one place on screen: the video window takes this window's bounds while it is open.
+        videoWindow = new VideoWindow { WindowStartupLocation = WindowStartupLocation.Manual };
+        if (WindowState == WindowState.Normal)
+        {
+            videoWindow.Left = Left; videoWindow.Top = Top;
+            videoWindow.Width = Math.Max(Width, videoWindow.MinWidth); videoWindow.Height = Math.Max(Height, videoWindow.MinHeight);
+        }
+        else videoWindow.WindowState = WindowState;
+        videoWindow.Closed += (_, _) => { videoWindow = null; if (!closing) { Show(); Activate(); } };
+        videoWindow.Fallback += () => { ModeBox.SelectedIndex = 3; StatusText.Text = "Phát video, rồi bấm Bắt đầu để phiên dịch trực tiếp."; Show(); Activate(); };
         videoWindow.Show();
+        Hide();
+        videoWindow.ShowMode(mode);
     }
 
     private void Mode_Changed(object sender, SelectionChangedEventArgs e)
@@ -104,15 +124,14 @@ public partial class MainWindow : Window
     {
         PrivacyText.Text = ModeBox.SelectedIndex switch
         {
-            3 => "Whisper.net, NLLB-200 và giọng đọc đã chọn đều chạy trên máy. Không cần khóa API và không lưu âm thanh thu ra đĩa.",
+            3 => "Nhận dạng, dịch và giọng đọc chạy trên máy; âm thanh không được lưu hay gửi đi.",
             2 => "Khi bấm Bắt đầu, âm thanh hệ thống được gửi tới Azure Speech để dịch. Nguồn thu hiển thị bên dưới; app không lưu âm thanh ra đĩa.",
             0 => "Chỉ thu sau khi bấm Bắt đầu. Xử lý tại máy; không gửi lên mạng, không lưu âm thanh ra đĩa.",
             _ => "Câu mẫu để kiểm tra giao diện. Không thu âm. Khi bật đọc, văn bản tiếng Việt được gửi tới Azure TTS và cần khóa Azure."
         };
-        if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex == 3)
-            PrivacyText.Text += " Process loopback loại tiếng của app và tiến trình con trên mọi đầu ra.";
-        else if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex != 1)
-            PrivacyText.Text += " Khi đọc, process loopback thu các đầu ra hệ thống và loại tiếng của app cùng tiến trình con. Văn bản tiếng Việt gửi tới Azure TTS.";
+        // On-device mode stays one plain line; Azure modes keep the transmission detail.
+        if (ReadCheck.IsChecked == true && ModeBox.SelectedIndex is 0 or 2)
+            PrivacyText.Text +=" Khi đọc, process loopback thu các đầu ra hệ thống và loại tiếng của app cùng tiến trình con. Văn bản tiếng Việt gửi tới Azure TTS.";
     }
 
     private void OnUi(long id, Action action)
@@ -125,8 +144,21 @@ public partial class MainWindow : Window
     {
         EnglishText.Text = captions.English;
         VietnameseText.Text = captions.Vietnamese;
-        ResultKind.Text = captions.IsFinal ? "ĐÃ CHỐT" : "TẠM THỜI • ĐANG CẬP NHẬT";
-        overlay?.Update(captions.English, captions.Vietnamese);
+        ResultKind.Text = captions.IsFinal ? "đã chốt" : "tạm thời · đang cập nhật";
+        // Sentence number in this session: the current final is History[0]; a partial is the next one.
+        bool partial = session is not null && !captions.IsFinal && !captions.English.StartsWith("Đang chờ", StringComparison.Ordinal);
+        EntryNumber.Text = captions.IsFinal ? $"§ {captions.History.Count}" : partial ? $"§ {captions.History.Count + 1}" : "";
+        overlay?.Update(captions.English, captions.Vietnamese, ResultKind.Text);
+    }
+
+    // Rail foot: what will be heard, at what pace, and whether captions float.
+    private void UpdateRailSummary()
+    {
+        if (!uiReady) return;
+        string voice = ReadCheck.IsChecked != true ? "Tắt"
+            : ModeBox.SelectedIndex == 3 ? ((LocalVoiceBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Piper") switch { PiperVoice => "Piper", var name => name }
+            : (VoiceBox.SelectedItem as ComboBoxItem)?.Content as string ?? "Azure";
+        Rail.SetSummary(voice, (LocalTempoBox.SelectedItem as ComboBoxItem)?.Content as string ?? "Tự bắt kịp", overlay is not null);
     }
 
     private async void Start_Click(object sender, RoutedEventArgs e)
@@ -141,6 +173,7 @@ public partial class MainWindow : Window
             preparingReading = ReadCheck.IsChecked == true;
             earlySpeech.Clear();
             StartButton.IsEnabled = false; ModeBox.IsEnabled = false; StopButton.IsEnabled = true;
+            Rail.SetState(RailMode.Live, "Đang chạy phiên");
             int mode = ModeBox.SelectedIndex;
             StatusText.Text = mode == 2 ? "Đang kết nối — Azure Speech…" : mode == 3 ? "Đang nạp model trên máy…" : "Đang khởi động…";
             DeviceText.Text = "";
@@ -234,6 +267,7 @@ public partial class MainWindow : Window
         LevelBar.Value = 0; LevelText.Text = "0%";
         StartButton.IsEnabled = !closing; ModeBox.IsEnabled = !closing; StopButton.IsEnabled = false;
         DeviceText.Text = "Không thu âm.";
+        Rail.SetState(RailMode.Live, "Mọi âm thanh trên máy");
         sessionClock.Stop(); activity.Reset();
     }
 
@@ -295,7 +329,7 @@ public partial class MainWindow : Window
 
     private void ToggleVoice_Click(object sender, RoutedEventArgs e) => ReadCheck.IsChecked = ReadCheck.IsChecked != true;
     private void LocalTempo_Changed(object sender, SelectionChangedEventArgs e)
-        => localTempoIndex = ((ComboBox)sender).SelectedIndex;
+    { localTempoIndex = ((ComboBox)sender).SelectedIndex; UpdateRailSummary(); }
 
     private double LocalTempo() => localTempoIndex switch { 1 => 1, 2 => 1.15, 3 => 1.25, _ => 0 };
 
@@ -360,6 +394,8 @@ public partial class MainWindow : Window
     {
         if (!uiReady) return;
         ToggleVoiceButton.Content = ReadCheck.IsChecked == true ? "Tắt giọng đọc" : "Bật giọng đọc";
+        if (overlay is not null) overlay.Reading = ReadCheck.IsChecked == true;
+        UpdateRailSummary();
         // Cancel immediately; do not wait for an in-progress capture transition.
         CancelReading();
         await transition.WaitAsync();

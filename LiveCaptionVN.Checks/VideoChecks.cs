@@ -36,11 +36,11 @@ internal static class VideoChecks
         engine.Tick(1.2, true, 1);
         await UntilTick(1.2, true, 1, () => fake.Active == 1);
         check(fake.Played.Count == 2, "Resume restarts only the current cue, not queued old audio");
+        int canceledBeforeSeek = fake.Canceled;
         engine.Tick(3.1, true, 1, true);
-        await ReadbackChecks.Until(() => fake.Active == 0);
-        engine.Tick(3.15, true, 1);
-        await UntilTick(3.15, true, 1, () => fake.Active == 1);
-        check(fake.Played.Last() == "B" && fake.MaxActive == 1, "Seek forward cancels old audio before starting the new cue");
+        // B may start in this Tick (if A's cancellation completes inline) or in the next one.
+        await UntilTick(3.15, true, 1, () => fake.Canceled > canceledBeforeSeek && fake.Active == 1 && fake.Played.Last() == "B");
+        check(fake.MaxActive == 1, "Seek forward cancels old audio before starting the new cue");
         engine.Tick(3.3, true, 2);
         await ReadbackChecks.Until(() => fake.Active == 0);
         engine.Tick(3.4, true, 2);
@@ -118,6 +118,18 @@ internal static class VideoChecks
             "After a far seek the cue shows its pre-translated text at once, without translating again");
         await engine.DisposeAsync();
 
+        // Found in a real run: slow VieNeu synthesis must not hold back look-ahead translation.
+        staged = new StagedBackend { SynthesisGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        engine = new VideoDubEngine(staged);
+        engine.Load(Enumerable.Range(0, 40).Select(i => new SubtitleCue($"g-{i}", i * 10, i * 10 + 4, $"Cue {i}")).ToArray());
+        await UntilTick(0, true, 1, () => engine.TranslatedCount == 40);
+        check(staged.Synthesized.Count == 1 && engine.ReadyCount == 0,
+            "Look-ahead translation reaches the end while the first synthesis is still running");
+        staged.SynthesisGate.TrySetResult();
+        await UntilTick(0, true, 1, () => engine.ReadyCount >= 5);
+        check(staged.Translated.Count == 40, "Audio preparation reuses look-ahead translations instead of translating again");
+        await engine.DisposeAsync();
+
         var tempoAudio = new TempoAudio();
         var trackBackend = new BrowserTrackPreparation((cue, _) => Task.FromResult(cue.English), tempoAudio, () => "voice");
         await trackBackend.PlayAsync(Wave(2.4), 2, CancellationToken.None);
@@ -174,10 +186,12 @@ internal static class VideoChecks
         }
         public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
             => await PrepareAsync(cue, await TranslateAsync(cue, token), token);
-        public Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
+        public TaskCompletionSource? SynthesisGate;
+        public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
         {
             Synthesized.Enqueue(cue.Id);
-            return Task.FromResult(new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese)));
+            if (SynthesisGate is { } gate) await gate.Task.WaitAsync(token);
+            return new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese));
         }
         public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
         public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
