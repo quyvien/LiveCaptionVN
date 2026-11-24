@@ -65,7 +65,7 @@ internal static class UiSmoke
                     await Until(() => Control<TextBlock>("EnglishText").Text == "Welcome to L");
                     Assert(history.Items.Count == 0, "Partial updates visible without adding history");
                     await Until(() => history.Items.Count == 1);
-                    Assert(Control<TextBlock>("VietnameseText").Text == "Chào mừng bạn đến với LiveCaptionVN." && Control<TextBlock>("ResultKind").Text == "ĐÃ CHỐT", "Final bilingual text and bound history visible");
+                    Assert(Control<TextBlock>("VietnameseText").Text == "Chào mừng bạn đến với LiveCaptionVN." && Control<TextBlock>("ResultKind").Text == "đã chốt", "Final bilingual text and bound history visible");
                     stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => start.IsEnabled);
                     string stoppedText = Control<TextBlock>("EnglishText").Text;
@@ -127,7 +127,7 @@ internal static class UiSmoke
                     first.SendCaption(new("live-1", "Final", "Dịch chốt", true));
                     first.SendCaption(new("live-1", "Final", "Dịch chốt", true));
                     await Until(() => history.Items.Count == 1);
-                    Assert(Control<TextBlock>("ResultKind").Text == "ĐÃ CHỐT", "Duplicate injected finals produce one bound history row");
+                    Assert(Control<TextBlock>("ResultKind").Text == "đã chốt", "Duplicate injected finals produce one bound history row");
                     first.Break("Mất mạng giả lập.");
                     first.Break("Lỗi lặp từ cùng phiên.");
                     await Until(() => start.IsEnabled);

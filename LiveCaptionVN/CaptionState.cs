@@ -29,7 +29,8 @@ public sealed class CaptionState
         IsFinal = false;
     }
 
-    public bool Apply(CaptionUpdate update)
+    // time: the video position (mm:ss) when the source has one; otherwise the wall clock.
+    public bool Apply(CaptionUpdate update, string? time = null)
     {
         if (string.IsNullOrWhiteSpace(update.English) || finalized.Contains(update.Id)) return false;
         English = update.English;
@@ -39,7 +40,7 @@ public sealed class CaptionState
         IsFinal = update.IsFinal;
         if (!update.IsFinal) return false;
         finalized.Add(update.Id);
-        History.Insert(0, new CaptionLine(English, Vietnamese, DateTime.Now.ToString("HH:mm:ss.fff")) { Id = update.Id });
+        History.Insert(0, new CaptionLine(English, Vietnamese, time ?? DateTime.Now.ToString("HH:mm:ss.fff")) { Id = update.Id });
         return true;
     }
 

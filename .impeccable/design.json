@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-24T00:00:00Z",
+  "title": "Design System: LiveCaptionVN",
+  "extensions": {
+    "platform": {
+      "kind": "windows-wpf",
+      "units": "WPF device-independent pixels (1/96 in); px in DESIGN.md frontmatter means DIP",
+      "tokenSource": "LiveCaptionVN/Theme.xaml",
+      "loader": "Theme.Resources in LiveCaptionVN/ThemeConverters.cs (high-contrast palette swap)",
+      "nativeControls": "Fluent ThemeMode Light on MainWindow and VideoWindow, Dark on CaptionOverlay",
+      "fonts": {
+        "caption": "Be Vietnam Pro (LiveCaptionVN/Fonts, SIL OFL), key CaptionFont",
+        "ui": "Segoe UI Variable Text, key UiFont",
+        "icon": "Segoe Fluent Icons, key IconFont",
+        "code": "Cascadia Mono, Consolas (pairing code only)"
+      }
+    },
+    "colorMeta": {
+      "oxblood": {
+        "role": "primary",
+        "displayName": "Oxblood Bookcloth",
+        "wpfKey": "Oxblood",
+        "canonical": "oklch(36.0% 0.109 20.2)",
+        "tonalRamp": [
+          "#190405",
+          "#401819",
+          "#6A3132",
+          "#984C4D",
+          "#BC7171",
+          "#DA9B9A",
+          "#F4C3C2",
+          "#FFE4E3"
+        ]
+      },
+      "oxblood-hover": {
+        "role": "primary",
+        "displayName": "Oxblood Lifted",
+        "wpfKey": "OxbloodHover",
+        "canonical": "oklch(41.2% 0.114 19.4)",
+        "tonalRamp": [
+          "#1A0305",
+          "#411719",
+          "#6C3032",
+          "#9A4A4D",
+          "#BE7071",
+          "#DB9A9A",
+          "#F6C2C1",
+          "#FFE4E3"
+        ]
+      },
+      "oxblood-pressed": {
+        "role": "primary",
+        "displayName": "Oxblood Pressed",
+        "wpfKey": "OxbloodPressed",
+        "canonical": "oklch(30.6% 0.096 20.9)",
+        "tonalRamp": [
+          "#180505",
+          "#3D1A1B",
+          "#663434",
+          "#93504F",
+          "#B77473",
+          "#D59E9C",
+          "#F1C5C3",
+          "#FFE5E4"
+        ]
+      },
+      "rail-rule": {
+        "role": "primary",
+        "displayName": "Bookcloth Seam",
+        "wpfKey": "RailRule",
+        "canonical": "oklch(45.8% 0.109 17.9)",
+        "tonalRamp": [
+          "#190405",
+          "#40181B",
+          "#6A3134",
+          "#984B50",
+          "#BC7173",
+          "#DA9B9C",
+          "#F4C3C3",
+          "#FFE4E4"
+        ]
+      },
+      "rail-text": {
+        "role": "primary",
+        "displayName": "Rail Linen",
+        "wpfKey": "RailText",
+        "canonical": "oklch(95.6% 0.010 17.3)",
+        "tonalRamp": [
+          "#0F0A0A",
+          "#2B2525",
+          "#4A4343",
+          "#6C6464",
+          "#8F8787",
+          "#B4ACAC",
+          "#D7CFCF",
+          "#F5ECEC"
+        ]
+      },
+      "rail-muted": {
+        "role": "primary",
+        "displayName": "Rail Linen Muted",
+        "wpfKey": "RailMuted",
+        "canonical": "oklch(83.2% 0.032 10.5)",
+        "tonalRamp": [
+          "#10090A",
+          "#2F2324",
+          "#514042",
+          "#765F62",
+          "#998285",
+          "#BBA8AA",
+          "#DCCDCE",
+          "#F7EBEC"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "wpfKey": "Paper",
+        "canonical": "oklch(97.2% 0.004 106.5)",
+        "tonalRamp": [
+          "#0B0B09",
+          "#272724",
+          "#454543",
+          "#666664",
+          "#898987",
+          "#AEAEAB",
+          "#D1D1CE",
+          "#EFEFEC"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "wpfKey": "Panel",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#AEAEAE",
+          "#D1D1D1",
+          "#EEEEEE"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "wpfKey": "Ink",
+        "canonical": "oklch(21.9% 0.002 67.7)",
+        "tonalRamp": [
+          "#0C0B0A",
+          "#272625",
+          "#464544",
+          "#676664",
+          "#8A8987",
+          "#AFAEAC",
+          "#D2D1CF",
+          "#F0EEED"
+        ]
+      },
+      "sense-ink": {
+        "role": "neutral",
+        "displayName": "Sense Ink",
+        "wpfKey": "literal in Sense style",
+        "canonical": "oklch(18.6% 0.008 95.5)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#282622",
+          "#464540",
+          "#676661",
+          "#8A8984",
+          "#AFAEA8",
+          "#D2D1CB",
+          "#F0EEE9"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "wpfKey": "Muted",
+        "canonical": "oklch(47.0% 0.009 73.7)",
+        "tonalRamp": [
+          "#0E0B07",
+          "#292621",
+          "#484440",
+          "#696560",
+          "#8D8883",
+          "#B2ADA7",
+          "#D5D0CA",
+          "#F2EEE8"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "wpfKey": "Faint",
+        "canonical": "oklch(51.3% 0.013 76.5)",
+        "tonalRamp": [
+          "#0E0A06",
+          "#2A2620",
+          "#49443E",
+          "#6A655E",
+          "#8E8881",
+          "#B3ADA5",
+          "#D6D0C8",
+          "#F3EEE5"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "wpfKey": "Rule",
+        "canonical": "oklch(87.6% 0.008 91.5)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#282622",
+          "#474540",
+          "#686661",
+          "#8B8983",
+          "#B0AEA8",
+          "#D3D1CB",
+          "#F0EEE8"
+        ]
+      },
+      "rule-soft": {
+        "role": "neutral",
+        "displayName": "Soft Rule",
+        "wpfKey": "RuleSoft",
+        "canonical": "oklch(92.8% 0.007 88.6)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#282623",
+          "#464541",
+          "#686662",
+          "#8B8984",
+          "#B0AEA9",
+          "#D3D1CC",
+          "#F0EEE9"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover Paper",
+        "wpfKey": "Hover",
+        "canonical": "oklch(95.3% 0.006 84.6)",
+        "tonalRamp": [
+          "#0C0B08",
+          "#282623",
+          "#464542",
+          "#686662",
+          "#8B8985",
+          "#AFAEAA",
+          "#D3D1CD",
+          "#F0EEEA"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "Track",
+        "wpfKey": "Track",
+        "canonical": "oklch(91.3% 0.008 91.5)",
+        "tonalRamp": [
+          "#0C0B07",
+          "#282622",
+          "#474540",
+          "#686661",
+          "#8B8984",
+          "#B0AEA8",
+          "#D3D1CB",
+          "#F0EEE8"
+        ]
+      },
+      "button-border": {
+        "role": "neutral",
+        "displayName": "Button Edge",
+        "wpfKey": "literal in ActionButton",
+        "canonical": "oklch(82.7% 0.010 87.5)",
+        "tonalRamp": [
+          "#0D0B07",
+          "#282621",
+          "#47453F",
+          "#686660",
+          "#8C8982",
+          "#B1AEA7",
+          "#D4D1CA",
+          "#F1EEE7"
+        ]
+      },
+      "reading": {
+        "role": "tertiary",
+        "displayName": "Reading Blue",
+        "wpfKey": "Reading",
+        "canonical": "oklch(46.7% 0.089 249.8)",
+        "tonalRamp": [
+          "#020C19",
+          "#11283E",
+          "#274768",
+          "#3E6994",
+          "#648DB7",
+          "#91B2D4",
+          "#BBD4EF",
+          "#DEF1FF"
+        ]
+      },
+      "late": {
+        "role": "tertiary",
+        "displayName": "Late Amber",
+        "wpfKey": "Late",
+        "canonical": "oklch(51.5% 0.109 69.0)",
+        "tonalRamp": [
+          "#160700",
+          "#392000",
+          "#613C05",
+          "#8B5A16",
+          "#AF7E45",
+          "#CEA67A",
+          "#EACBAA",
+          "#FFEAD1"
+        ]
+      },
+      "skipped": {
+        "role": "tertiary",
+        "displayName": "Skipped Red",
+        "wpfKey": "Skipped",
+        "canonical": "oklch(50.0% 0.182 29.5)",
+        "tonalRamp": [
+          "#210000",
+          "#4D0503",
+          "#7E1A11",
+          "#B32F23",
+          "#D85C4D",
+          "#F38E7E",
+          "#FFBAAD",
+          "#FFDED4"
+        ]
+      },
+      "overlay-english": {
+        "role": "neutral",
+        "displayName": "Overlay English",
+        "wpfKey": "literal in CaptionOverlay.cs",
+        "canonical": "oklch(87.7% 0.009 84.6)",
+        "tonalRamp": [
+          "#0D0B07",
+          "#282622",
+          "#474540",
+          "#686660",
+          "#8C8983",
+          "#B0AEA8",
+          "#D4D1CB",
+          "#F1EEE8"
+        ]
+      },
+      "overlay-state": {
+        "role": "tertiary",
+        "displayName": "Overlay State",
+        "wpfKey": "literal in CaptionOverlay.cs",
+        "canonical": "oklch(79.4% 0.058 247.8)",
+        "tonalRamp": [
+          "#040C14",
+          "#192836",
+          "#32475B",
+          "#4D6984",
+          "#718CA7",
+          "#9BB1C7",
+          "#C2D3E4",
+          "#E3F0FD"
+        ]
+      },
+      "overlay-control": {
+        "role": "neutral",
+        "displayName": "Overlay Control",
+        "wpfKey": "literal in OverlayButton",
+        "canonical": "oklch(27.8% 0.005 67.6)",
+        "tonalRamp": [
+          "#0C0B09",
+          "#282624",
+          "#474542",
+          "#686663",
+          "#8B8986",
+          "#B0ADAB",
+          "#D3D0CE",
+          "#F1EEEB"
+        ]
+      },
+      "overlay-control-border": {
+        "role": "neutral",
+        "displayName": "Overlay Control Border",
+        "wpfKey": "literal in OverlayButton",
+        "canonical": "oklch(39.7% 0.009 67.6)",
+        "tonalRamp": [
+          "#0E0B08",
+          "#292622",
+          "#484440",
+          "#696561",
+          "#8D8884",
+          "#B2ADA8",
+          "#D5D0CB",
+          "#F2EDE9"
+        ]
+      },
+      "overlay-frame": {
+        "role": "neutral",
+        "displayName": "Overlay Frame",
+        "wpfKey": "literal in CaptionOverlay.cs",
+        "canonical": "oklch(33.6% 0.008 59.4)",
+        "tonalRamp": [
+          "#0E0A08",
+          "#292623",
+          "#484441",
+          "#6A6562",
+          "#8D8885",
+          "#B2ADA9",
+          "#D5D0CC",
+          "#F3EDE9"
+        ]
+      },
+      "overlay-ground": {
+        "role": "neutral",
+        "displayName": "Overlay Ground",
+        "wpfKey": "literal in CaptionOverlay.cs (same value as Ink)",
+        "canonical": "oklch(21.9% 0.002 67.7)",
+        "tonalRamp": [
+          "#0C0B0A",
+          "#272625",
+          "#464544",
+          "#676664",
+          "#8A8987",
+          "#AFAEAC",
+          "#D2D1CF",
+          "#F0EEED"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "sense": {
+        "displayName": "Sense",
+        "wpfKey": "Sense",
+        "purpose": "Vietnamese translation of the current entry; largest text on screen. Overlay: SemiBold 27 white."
+      },
+      "headword": {
+        "displayName": "Headword",
+        "wpfKey": "Headword",
+        "purpose": "English sentence of the current entry. VideoWindow overrides to 20 DIP. Overlay: Bold 18."
+      },
+      "page-title": {
+        "displayName": "Page Title",
+        "wpfKey": "inline (CaptionFont 20 SemiBold)",
+        "purpose": "Mode name in the page bar; panel headings use 17-18 DIP."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "wpfKey": "inline in AppRail",
+        "purpose": "LiveCaptionVN wordmark, white, top of the rail."
+      },
+      "usage-label": {
+        "displayName": "Usage Label",
+        "wpfKey": "UsageLabel",
+        "fontStyle": "italic",
+        "purpose": "Reading state of the current entry, coloured by ReadingBrushConverter."
+      },
+      "entry-headword": {
+        "displayName": "Entry Headword",
+        "wpfKey": "EntryTemplate",
+        "purpose": "English line of a history entry."
+      },
+      "entry-sense": {
+        "displayName": "Entry Sense",
+        "wpfKey": "EntryTemplate",
+        "purpose": "Vietnamese line of a history entry."
+      },
+      "entry-label": {
+        "displayName": "Entry Label",
+        "wpfKey": "EntryTemplate",
+        "fontStyle": "italic",
+        "purpose": "Reading state of a history entry."
+      },
+      "body": {
+        "displayName": "Body",
+        "wpfKey": "window FontFamily/FontSize; buttons SemiBold",
+        "purpose": "Default UI text, button labels, pairing steps."
+      },
+      "note": {
+        "displayName": "Note",
+        "wpfKey": "Note",
+        "purpose": "Status lines, explanations; 12 DIP in Faint for fine print."
+      },
+      "label": {
+        "displayName": "Section Head",
+        "wpfKey": "SectionHead",
+        "purpose": "Oxblood heading of the history list (LỊCH SỬ)."
+      }
+    },
+    "shadows": [],
+    "borders": [
+      {
+        "name": "rule",
+        "value": "1px solid #D8D6D0",
+        "purpose": "Structural hairline between bands and the now entry's state column."
+      },
+      {
+        "name": "rule-soft",
+        "value": "1px solid #E9E7E2",
+        "purpose": "Between history entries."
+      },
+      {
+        "name": "rail-rule",
+        "value": "1px solid #8A3A40",
+        "purpose": "Inside the rail."
+      },
+      {
+        "name": "focus-ring",
+        "value": "2px solid #2F5D8A, radius 5px, outset 3px",
+        "purpose": "Keyboard focus on every custom-styled control (Focus style)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "reading-wipe",
+        "value": "ScaleTransform.ScaleX = (position - cue.Start) / (cue.End - cue.Start), updated on the 50 ms playback tick",
+        "purpose": "Fills the 3 DIP wipe under the current entry as the video clock passes through the sentence; position-driven, not a timed animation."
+      },
+      {
+        "name": "state-change",
+        "value": "none (instant)",
+        "purpose": "Hover, pressed and state changes swap tone instantly; nothing slides, fades or lifts."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-min",
+        "value": "900px"
+      },
+      {
+        "name": "window-default",
+        "value": "1180px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "PrimaryButton: the one oxblood action per screen that starts or ends the session.",
+      "html": "<button class=\"ds-btn-primary\">Bắt đầu</button>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-btn-primary{font:600 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#FFFFFF;background:#6B1E24;border:1px solid #6B1E24;border-radius:4px;padding:7px 18px;min-height:34px;min-width:112px;cursor:pointer}.ds-btn-primary:hover{background:#7D2B31}.ds-btn-primary:active{background:#561419}.ds-btn-primary:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-btn-primary:disabled{opacity:.4}"
+    },
+    {
+      "name": "Action Button",
+      "kind": "button",
+      "refersTo": "button-action",
+      "description": "ActionButton: every secondary action; the label names what it will do.",
+      "html": "<button class=\"ds-btn-action\">Tắt giọng đọc</button>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-btn-action{font:600 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#1B1A19;background:#FFFFFF;border:1px solid #C9C6BF;border-radius:4px;padding:7px 14px;min-height:34px;cursor:pointer}.ds-btn-action:hover{background:#F1EFEB}.ds-btn-action:active{background:#E9E7E2}.ds-btn-action:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-btn-action:disabled{opacity:.45}"
+    },
+    {
+      "name": "Rail",
+      "kind": "nav",
+      "refersTo": "rail",
+      "description": "AppRail: oxblood bookcloth binding with brand, three modes (title + live one-line state) and the floating-caption button.",
+      "html": "<nav class=\"ds-rail\"><div class=\"ds-rail-brand\"><div class=\"ds-rail-mark\">LiveCaptionVN</div><div class=\"ds-rail-tag\">Lồng tiếng Việt ngay trên máy</div></div><div class=\"ds-rail-nav\"><button class=\"ds-rail-item ds-rail-item-active\"><span class=\"ds-rail-t\">YouTube</span><span class=\"ds-rail-s\">Đã ghép nối với trình duyệt</span></button><button class=\"ds-rail-item\"><span class=\"ds-rail-t\">Nghe trực tiếp</span><span class=\"ds-rail-s\">Mọi âm thanh trên máy</span></button><button class=\"ds-rail-item\"><span class=\"ds-rail-t\">Video &amp; SRT</span><span class=\"ds-rail-s\">Tệp video trong máy</span></button></div><button class=\"ds-rail-btn\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" aria-hidden=\"true\"><path d=\"M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3\"/></svg><span>Phụ đề nổi</span></button></nav>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-rail{width:248px;background:#6B1E24;color:#F7EEEE;font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;padding-bottom:18px}.ds-rail-brand{padding:22px 22px 20px;border-bottom:1px solid #8A3A40}.ds-rail-mark{font:700 19px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#FFFFFF}.ds-rail-tag{font-size:12px;color:#DCC0C3;margin-top:4px}.ds-rail-nav{margin:14px 10px 18px;display:flex;flex-direction:column;gap:2px}.ds-rail-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:transparent;border:0;border-radius:4px;padding:9px 12px;color:#F7EEEE;cursor:pointer;font-family:inherit}.ds-rail-item:hover{background:#7D2B31}.ds-rail-item:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-rail-t{font-size:15px;font-weight:600}.ds-rail-s{font-size:12px;color:#DCC0C3;margin-top:2px}.ds-rail-item-active,.ds-rail-item-active:hover{background:#F6F6F3}.ds-rail-item-active .ds-rail-t{color:#1B1A19}.ds-rail-item-active .ds-rail-s{color:#6B1E24}.ds-rail-btn{margin:0 16px;width:calc(100% - 32px);display:flex;align-items:center;gap:10px;background:transparent;color:#F7EEEE;border:1px solid #8A3A40;border-radius:4px;padding:8px 12px;font:400 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer}.ds-rail-btn:hover{background:#7D2B31}.ds-rail-btn:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}"
+    },
+    {
+      "name": "Now Entry",
+      "kind": "custom",
+      "refersTo": "now-entry",
+      "description": "The sentence heard now: section number, English headword, Vietnamese sense, reading wipe, and a state column with the italic usage label.",
+      "html": "<section class=\"ds-now\"><div class=\"ds-now-num\">§ 6</div><div class=\"ds-now-text\"><div class=\"ds-now-head\">But something in that visual cortex resolves these as the same idea</div><div class=\"ds-now-sense\">Nhưng một thứ gì đó trong vỏ não thị giác coi chúng là cùng một ý tưởng</div><div class=\"ds-now-wipe\"><span></span></div></div><div class=\"ds-now-state\"><div class=\"ds-now-label\">Đang đọc • lệch lịch +0,009s</div><div class=\"ds-now-note\">42,51 giây • 1× • đồng hồ YouTube</div></div></section>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-now{display:grid;grid-template-columns:60px 1fr 210px;background:#FFFFFF;border-bottom:1px solid #D8D6D0;padding:22px 28px;color:#1B1A19}.ds-now-num{font:700 15px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#6B1E24;padding-top:5px}.ds-now-text{padding-right:24px}.ds-now-head{font:700 22px/30px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif}.ds-now-sense{font:500 30px/40px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#14130F;margin-top:12px}.ds-now-wipe{height:3px;background:#E4E2DC;margin-top:12px}.ds-now-wipe span{display:block;height:3px;width:52%;background:#2F5D8A}.ds-now-state{border-left:1px solid #D8D6D0;padding:2px 0 0 20px}.ds-now-label{font:italic 500 16px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#2F5D8A}.ds-now-note{font:400 13px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#5E5A55;margin-top:8px}"
+    },
+    {
+      "name": "History Entry",
+      "kind": "card",
+      "refersTo": "history-entry",
+      "description": "One finalized sentence at reference size: time, headword, sense, state-coloured italic label; hairline between entries, no selection chrome.",
+      "html": "<ol class=\"ds-hist\"><li><time>00:28</time><div><b>The particular light-sensitive cells in your eye are firing.</b><p>Các tế bào ánh sáng đặc biệt trong mắt bạn đang hoạt động.</p><i>Đã đọc</i></div></li><li><time>00:19</time><div><b>Even though the values of each pixel differ.</b><p>Mặc dù giá trị của mỗi điểm ảnh khác nhau.</p><i class=\"ds-late\">Cắt giọng • hết khoảng phát</i></div></li><li><time>00:12</time><div><b>Look at this three.</b><p>Hãy nhìn số ba này.</p><i class=\"ds-skip\">Bỏ đọc • quá trễ</i></div></li></ol>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-hist{list-style:none;margin:0;padding:0 28px;background:#F6F6F3;border-top:1px solid #D8D6D0}.ds-hist li{display:grid;grid-template-columns:72px 1fr;padding:10px 0;border-bottom:1px solid #E9E7E2;color:#1B1A19}.ds-hist time{font:400 12px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#6B665F;padding-top:2px}.ds-hist b{font:700 14px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;display:block}.ds-hist p{font:400 15.5px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;margin:2px 0}.ds-hist i{font:italic 400 12.5px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#6B665F}.ds-hist i.ds-late{color:#8F5A0A}.ds-hist i.ds-skip{color:#B42318}"
+    },
+    {
+      "name": "Pre-translation Progress",
+      "kind": "custom",
+      "refersTo": "progress-track",
+      "description": "Page-bar status with a flat 4 DIP progress strip in Reading Blue.",
+      "html": "<div class=\"ds-prog\"><span>Đã dịch trước 53/95 câu</span><div class=\"ds-prog-track\" role=\"progressbar\" aria-valuenow=\"53\" aria-valuemax=\"95\"><div style=\"width:56%\"></div></div></div>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-prog{display:flex;align-items:center;gap:10px;font:400 13px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#5E5A55}.ds-prog-track{width:140px;height:4px;background:#E4E2DC}.ds-prog-track div{height:4px;background:#2F5D8A}"
+    },
+    {
+      "name": "Pairing Code Field",
+      "kind": "input",
+      "refersTo": "button-primary",
+      "description": "Read-only monospace pairing code with the primary copy action docked right; copy is disabled until a code exists.",
+      "html": "<div class=\"ds-pair\"><input class=\"ds-pair-code\" readonly value=\"k3J9qQ2v8tLm…\" aria-label=\"Mã ghép nối\"><button class=\"ds-pair-copy\">Chép mã</button></div>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-pair{display:flex;gap:10px;max-width:560px}.ds-pair-code{flex:1;font:400 14px 'Cascadia Mono',Consolas,monospace;padding:6px 8px;border:1px solid #C9C6BF;border-radius:4px;background:#FFFFFF;color:#1B1A19}.ds-pair-code:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-pair-copy{font:600 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#FFFFFF;background:#6B1E24;border:1px solid #6B1E24;border-radius:4px;padding:7px 18px;min-width:104px;cursor:pointer}.ds-pair-copy:hover{background:#7D2B31}.ds-pair-copy:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-pair-copy:disabled{opacity:.4}"
+    },
+    {
+      "name": "Floating Caption Overlay",
+      "kind": "custom",
+      "refersTo": "overlay",
+      "description": "Top-most ink-ground caption window: contrast never depends on the video.",
+      "html": "<div class=\"ds-ovl\"><div class=\"ds-ovl-tools\"><label><input type=\"checkbox\" checked> Ghim trên cùng</label><label><input type=\"checkbox\" checked> Song ngữ</label><button class=\"ds-ovl-btn\">Tắt giọng đọc</button></div><div class=\"ds-ovl-en\">The particular light-sensitive cells in your eye are firing.</div><div class=\"ds-ovl-vi\">Các tế bào ánh sáng đặc biệt trong mắt bạn đang hoạt động.</div><div class=\"ds-ovl-st\">đang đọc</div></div>",
+      "css": ":host,:root{--color-oxblood:#6B1E24;--color-oxblood-hover:#7D2B31;--color-oxblood-pressed:#561419;--color-rail-rule:#8A3A40;--color-rail-text:#F7EEEE;--color-rail-muted:#DCC0C3;--color-paper:#F6F6F3;--color-panel:#FFFFFF;--color-ink:#1B1A19;--color-muted:#5E5A55;--color-faint:#6B665F;--color-rule:#D8D6D0;--color-rule-soft:#E9E7E2;--color-hover:#F1EFEB;--color-track:#E4E2DC;--color-reading:#2F5D8A;--color-late:#8F5A0A;--color-skipped:#B42318;}.ds-ovl{background:#1B1A19;border:1px solid #3A3633;padding:12px 20px 16px;color:#FFFFFF;max-width:760px}.ds-ovl-tools{display:flex;align-items:center;gap:18px;margin-bottom:8px;font:400 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#F2F0EC}.ds-ovl-btn{font:600 14px 'Segoe UI Variable Text','Segoe UI',sans-serif;color:#F2F0EC;background:#2A2826;border:1px solid #4A4642;border-radius:4px;padding:4px 12px;min-height:30px;cursor:pointer}.ds-ovl-btn:hover{background:#3A3633}.ds-ovl-btn:active{background:#1F1D1B}.ds-ovl-btn:focus-visible{outline:2px solid #2F5D8A;outline-offset:3px;}.ds-ovl-en{font:700 18px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#D9D6D0}.ds-ovl-vi{font:600 27px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;margin-top:6px}.ds-ovl-st{font:italic 400 13.5px 'Be Vietnam Pro','Segoe UI Variable Display','Segoe UI',sans-serif;color:#9FC0E0;margin-top:6px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Từ điển Anh–Việt",
+    "overview": "Every caption is set as a dictionary entry. The English sentence is the bold headword, the Vietnamese translation is the sense set large beneath it, and the reading state (\"đang đọc\", \"đã đọc\", \"cắt giọng\", \"bỏ đọc\") is the italic usage label beside it. The application is the book: an oxblood bookcloth rail binds the left edge of every window, and the work area is paper ruled with hairlines rather than stacked cards.\n\nDensity is that of a reference page: dense, ruled, and calm, with one large entry at the top (the sentence being heard now) and a running column of past entries below it. Status is spoken in the same typographic voice as the content, so a late or skipped sentence restyles its own label in place; nothing moves, nothing pops up. Native Windows 11 Fluent controls (combo boxes, check boxes, scroll bars, title bar) are kept as they are, under `ThemeMode=\"Light\"`; the world is carried by the rail, the paper, the rules, and the caption type, not by restyled widgets.\n\nThis world replaces the unbranded default WPF look: the grey settings form with a big blue button and a chat-bubble caption list is what it was built against.",
+    "keyCharacteristics": [
+      "Oxblood bookcloth rail (248 DIP) on the left of every window, shared via `AppRail`.",
+      "Paper work area divided only by 1 DIP hairline rules; no shadows, no floating cards.",
+      "Captions in Be Vietnam Pro (bundled, SIL OFL); interface chrome in Segoe UI Variable.",
+      "Headword / sense / usage-label triad for every caption, at two sizes (now entry, history entry).",
+      "Three state colours (reading blue, late amber, skipped red) used only for reading state and progress.",
+      "One oxblood primary button per screen.",
+      "A separate dark \"ink ground\" floating caption window whose contrast never depends on the video."
+    ],
+    "rules": [
+      {
+        "name": "The Bookcloth Rule",
+        "body": "Oxblood belongs to the binding: the rail, the single primary action, section numbers and the section head. It never fills a content area, never colours caption text, and never signals state.",
+        "section": "colors"
+      },
+      {
+        "name": "The State Ink Rule",
+        "body": "Blue, amber and red mean reading, late/cut and skipped/error, and nothing else. Colour comes from `ReadingBrushConverter` mapping the label's own words, so a state label and its colour cannot disagree. The label text always carries the meaning on its own; colour reinforces it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Legible Amber Rule",
+        "body": "Late is set at `#8F5A0A` (5.3:1 on paper), not the brighter amber first sketched (`#B7791F`, 3.6:1), because the label is small italic text. State inks must hold 4.5:1 on both Paper and Panel.",
+        "section": "colors"
+      },
+      {
+        "name": "The High-Contrast Yield Rule",
+        "body": "In Windows high-contrast mode every palette key is replaced with a `SystemColors` brush (`Theme.Load`). New surfaces must take colour from Theme keys so they yield too.",
+        "section": "colors"
+      },
+      {
+        "name": "The Entry Triad Rule",
+        "body": "A caption is always headword (bold, English), then sense (Vietnamese, larger and lighter than the headword in the now entry), then usage label (italic, state-coloured). Never reorder, never drop the label, never put the label in a chip or badge.",
+        "section": "typography"
+      },
+      {
+        "name": "The Two Faces Rule",
+        "body": "Read text in Be Vietnam Pro, operated text in Segoe UI Variable. Do not set buttons, inputs or notes in the caption face, and do not set captions in Segoe.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed Grid Rule",
+        "body": "State never moves the grid. A sentence changing from \"đang đọc\" to \"cắt giọng\" restyles its label in place; bands appear or hide by mode, but within a mode their geometry is stable.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Separate with a 1 DIP rule or a tone step, never a shadow and never a floating card. If a surface needs a border on all four sides (an action button, the empty-player panel, the pairing code box), it is a 1 DIP border at most.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour, font and style from `Theme.xaml` keys (`DynamicResource` in XAML, `Theme.Brush` / `Theme.Font` / `Theme.Style` in code) so high-contrast mode can replace them.",
+      "**Do** put the `AppRail` on the left of every new window, with the active mode checked and its one-line state kept truthful.",
+      "**Do** set every caption as the Entry Triad: bold English headword, Vietnamese sense, italic state label coloured by `ReadingBrushConverter`.",
+      "**Do** separate regions with 1 DIP `Rule` / `RuleSoft` hairlines and Panel-on-Paper tone, and keep the 28 DIP page gutter.",
+      "**Do** keep exactly one `PrimaryButton` per screen, for the action that starts or ends the session.",
+      "**Do** keep native Fluent Light controls (Fluent Dark on the overlay) for combo boxes, check boxes, sliders and scroll bars.",
+      "**Do** keep state inks at 4.5:1 or better on Paper and Panel."
+    ],
+    "donts": [
+      "**Don't** use drop shadows, floating cards or rounded content panels; rounding is for pressable controls only (4 DIP).",
+      "**Don't** use oxblood for state, caption text or content backgrounds, and don't use blue, amber or red for anything but reading state, progress and focus.",
+      "**Don't** set buttons, inputs or notes in Be Vietnam Pro, or captions in Segoe UI.",
+      "**Don't** show caption history as chat bubbles, or the settings as a grey form with a big blue button; that is the look this world replaced.",
+      "**Don't** move or resize the grid when a sentence's state changes; restyle the label in place.",
+      "**Don't** let the overlay's caption contrast depend on the video behind it; it keeps its own ink ground."
+    ]
+  }
+}
