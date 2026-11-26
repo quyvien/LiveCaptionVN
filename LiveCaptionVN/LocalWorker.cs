@@ -55,7 +55,7 @@ public sealed class LocalWorker : IAsyncDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = models.Root
         };
-        string script = !youtubeRuntime ? models.Worker : Path.Combine(models.Root, "local", "youtube_worker.py");
+        string script = !youtubeRuntime ? models.Worker : Path.Combine(models.Scripts, "youtube_worker.py");
         foreach (string arg in new[] { "-u", script, models.Root }) info.ArgumentList.Add(arg);
         if (mode != LocalWorkerMode.Video)
             info.ArgumentList.Add(mode is LocalWorkerMode.LiveTranslation or LocalWorkerMode.YouTubeTranslation ? "translate" : "synthesize");
