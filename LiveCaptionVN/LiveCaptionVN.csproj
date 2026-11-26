@@ -7,11 +7,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <!-- ThemeMode (Fluent) is marked experimental in WPF. -->
+    <StartupObject>LiveCaptionVN.Program</StartupObject>
+    <Version>0.1.0</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Be Vietnam Pro (SIL OFL 1.1, see Fonts/OFL.txt) for caption text. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
     <Resource Include="Fonts/*.ttf" />
     <None Include="Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- App-shipped python scripts, resolved as LocalModels.Scripts. -->
@@ -19,6 +23,7 @@
     <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.53.0" />
     <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>

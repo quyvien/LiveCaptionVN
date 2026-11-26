@@ -76,6 +76,7 @@ public partial class MainWindow : Window
             };
         }
         uiReady = true;
+        Loaded += (_, _) => _ = UpdateCheck.RunAsync(text => Dispatcher.BeginInvoke(() => Rail.ShowUpdateNotice(text)));
         UpdateRailSummary();
         UpdatePrivacy();
     }

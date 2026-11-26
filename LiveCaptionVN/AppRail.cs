@@ -12,6 +12,7 @@ public sealed class AppRail : Border
     private readonly Dictionary<RailMode, RadioButton> items = [];
     private readonly TextBlock[] values = new TextBlock[3];
     private bool syncing;
+    private readonly TextBlock updateNotice;
     public event Action<RailMode>? Navigate;
     public event Action? OverlayRequested;
 
@@ -49,6 +50,8 @@ public sealed class AppRail : Border
         root.Children.Add(nav);
 
         var bottom = new StackPanel { Margin = new Thickness(16, 0, 16, 18) };
+        updateNotice = new TextBlock { FontFamily = Theme.Font("UiFont"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 12), Foreground = Theme.Brush("RailText"), Visibility = Visibility.Collapsed };
+        bottom.Children.Add(updateNotice);
         var overlay = new Button { Style = Theme.Style("RailButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Cửa sổ phụ đề nổi trên video, kéo thả và ghim được" };
         var overlayContent = new StackPanel { Orientation = Orientation.Horizontal };
         overlayContent.Children.Add(new TextBlock { Text = "", FontFamily = Theme.Font("IconFont"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
@@ -83,6 +86,7 @@ public sealed class AppRail : Border
         set { syncing = true; try { items[value].IsChecked = true; } finally { syncing = false; } }
     }
 
+    public void ShowUpdateNotice(string text) { updateNotice.Text = text; updateNotice.Visibility = Visibility.Visible; }
     public void SetState(RailMode mode, string text) => items[mode].Tag = text;
     public void SetSummary(string voice, string tempo, bool overlay)
     {
