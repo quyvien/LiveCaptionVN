@@ -84,9 +84,10 @@ internal sealed class SetupCard : Border
             await service().InstallAsync(pack, progress, cts.Token);
         }
         catch (OperationCanceledException) { ShowIdle(); return; }
-        catch (Exception ex) when (ex is UserMessageException or IOException or InvalidOperationException)
+        catch (UserMessageException ex) { ShowIdle(ex.Message); return; }
+        catch (Exception ex)
         {
-            ShowIdle(ex.Message); return;
+            ShowIdle("Cài đặt thất bại: " + ex.Message); return;
         }
         running = null;
         Installed?.Invoke();

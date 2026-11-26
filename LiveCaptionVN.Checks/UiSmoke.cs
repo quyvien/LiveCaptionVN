@@ -305,6 +305,15 @@ internal static class UiSmoke
                         failCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         await Until(() => failCard.ErrorMessage.Length == 0 && !failCard.IsRunning);
                         Assert(failHost.Calls.Any(c => c.EndsWith("download_models.py")), "Thử lại resumes and finishes the install");
+                        int attempts = 0; var oddHost = new SetupChecks.FakeHost();
+                        var oddCard = new SetupCard(SetupPack.Live, () => attempts++ == 0 ? throw new UnauthorizedAccessException("từ chối truy cập") : MakeService("odd", oddHost));
+                        cardWindow.Content = oddCard;
+                        oddCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => oddCard.ErrorMessage.Length > 0);
+                        Assert(oddCard.ErrorMessage.Contains("từ chối truy cập") && oddCard.Primary.Content as string == "Thử lại" && !oddCard.IsRunning, "Unexpected exception ends in the error state with Thử lại");
+                        oddCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => oddCard.ErrorMessage.Length == 0 && !oddCard.IsRunning && oddHost.Calls.Count == 6);
+                        Assert(attempts == 2, "A second click after an unexpected exception runs again");
                         cardWindow.Close();
 
                         var missingHost = new SetupChecks.FakeHost();
