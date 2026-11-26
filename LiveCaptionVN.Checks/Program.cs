@@ -190,6 +190,8 @@ using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(liv
 }
 await ReadbackChecks.RunAsync(Check);
 await ConfigurationChecks.RunAsync(Check);
+SetupChecks.Run(Check);
+await UpdateChecks.RunAsync(Check);
 await LocalChecks.RunAsync(Check);
 await VideoChecks.RunAsync(Check);
 await GoogleVideoChecks.RunAsync(Check);

@@ -9,7 +9,7 @@ internal static class LocalChecks
         check(missing.MissingFiles().Any(x => x.EndsWith("ggml-base.en.bin")) && missing.MissingFiles().Any(x => x.EndsWith("pytorch_model.bin")), "Local validation identifies exact missing Whisper and NLLB files");
         bool explained = false;
         try { missing.Validate(); }
-        catch (UserMessageException ex) { explained = ex.Message.Contains("Setup-LocalMode.ps1") && !ex.Message.Contains("SPEECH_KEY"); }
+        catch (UserMessageException ex) { explained = ex.Message.Contains("Tải và cài đặt") && !ex.Message.Contains(".ps1") && !ex.Message.Contains("SPEECH_KEY"); }
         check(explained, "Missing local files give setup instructions without asking for API keys");
         var session = new LocalSession(missing);
         bool rejected = false;

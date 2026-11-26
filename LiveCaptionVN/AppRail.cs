@@ -12,6 +12,9 @@ public sealed class AppRail : Border
     private readonly Dictionary<RailMode, RadioButton> items = [];
     private readonly TextBlock[] values = new TextBlock[3];
     private bool syncing;
+    private readonly StackPanel updateNotice;
+    private readonly TextBlock updateText;
+    private Action? restartNow;
     public event Action<RailMode>? Navigate;
     public event Action? OverlayRequested;
 
@@ -49,6 +52,12 @@ public sealed class AppRail : Border
         root.Children.Add(nav);
 
         var bottom = new StackPanel { Margin = new Thickness(16, 0, 16, 18) };
+        updateText = new TextBlock { FontFamily = Theme.Font("UiFont"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 8), Foreground = Theme.Brush("RailText") };
+        var restartButton = new Button { Content = "Khởi động lại để cập nhật", Style = Theme.Style("RailButton"), Padding = new Thickness(12, 6, 12, 6), FontFamily = Theme.Font("UiFont"), FontSize = 12.5 };
+        restartButton.Click += (_, _) => restartNow?.Invoke();
+        updateNotice = new StackPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
+        updateNotice.Children.Add(updateText); updateNotice.Children.Add(restartButton);
+        bottom.Children.Add(updateNotice);
         var overlay = new Button { Style = Theme.Style("RailButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Cửa sổ phụ đề nổi trên video, kéo thả và ghim được" };
         var overlayContent = new StackPanel { Orientation = Orientation.Horizontal };
         overlayContent.Children.Add(new TextBlock { Text = "", FontFamily = Theme.Font("IconFont"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
@@ -83,6 +92,7 @@ public sealed class AppRail : Border
         set { syncing = true; try { items[value].IsChecked = true; } finally { syncing = false; } }
     }
 
+    public void ShowUpdateNotice(string text, Action restart) { updateText.Text = text; restartNow = restart; updateNotice.Visibility = Visibility.Visible; }
     public void SetState(RailMode mode, string text) => items[mode].Tag = text;
     public void SetSummary(string voice, string tempo, bool overlay)
     {

@@ -57,17 +57,29 @@ public sealed class VideoWindow : Window
     private readonly Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)> createBrowserBackend;
     internal MediaElement Player => media;
     internal double CurrentPosition => media.Position.TotalSeconds;
+    internal bool SetupCardVisible => setupHost.Visibility == Visibility.Visible;
+    internal bool PairingVisible => pairingPanel.Visibility == Visibility.Visible;
+    internal SetupCard? YouTubeSetupCard => youtubeCard;
+    internal SetupCard? LiveSetupCard => liveCard;
+    internal SetupCard? ShownSetupCard => setupHost.Visibility == Visibility.Visible ? setupHost.Child as SetupCard : null;
+    internal bool PrepareEnabled => prepareButton?.IsEnabled == true;
+    internal bool PlayEnabled => playButton?.IsEnabled == true;
 
     public VideoWindow() : this(null) { }
     internal VideoWindow(Func<CancellationToken, Task<IVideoPreparation>>? createBackend,
-        Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)>? createBrowserBackend = null)
+        Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)>? createBrowserBackend = null,
+        Func<bool>? youtubePackPresent = null, Func<SetupService>? setupService = null, Func<bool>? livePackPresent = null)
     {
+        // An injected backend (checks) does not use the live pack, so only the real backend needs it.
+        livePackMissing = !(livePackPresent ?? (() => createBackend is not null || LocalModels.Discover().HasLivePack))();
         this.createBackend = createBackend;
         this.createBrowserBackend = createBrowserBackend ?? (() =>
         {
             var backend = youtubeLocal = new YouTubeLocalBackend(LocalModels.Discover());
             return (backend.TranslateAsync, backend);
         });
+        youtubePackMissing = !(youtubePackPresent ?? (() => LocalModels.Discover().HasYouTubePack))();
+        this.setupService = setupService ?? (() => new SetupService(LocalModels.Discover()));
         BuildLayout();
         media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
         media.MediaEnded += (_, _) => { playing = false; Tick(); };
@@ -88,6 +100,11 @@ public sealed class VideoWindow : Window
     private readonly AppRail rail = new();
     private readonly TextBlock pageTitle = new();
     private readonly Border pairingPanel = new();
+    private readonly Border setupHost = new() { BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 22, 28, 24), Background = Theme.Brush("Paper") };
+    private bool youtubePackMissing, livePackMissing;
+    private SetupCard? youtubeCard, liveCard;
+    private Button? prepareButton, playButton;
+    private Func<SetupService> setupService = null!;
     private readonly Border playerPanel = new();
     private Border now = new();
     private readonly TextBlock nowLabel = new();
@@ -189,8 +206,23 @@ public sealed class VideoWindow : Window
         codeRow.Children.Add(pair);
         pairing.Children.Add(codeRow);
         pairingPanel.Child = pairing;
-        Grid.SetRow(pairingPanel, 1);
-        main.Children.Add(pairingPanel);
+        // The mode's work area: pairing (YouTube), the install card for the mode's pack, the player (Video & SRT).
+        var work = new StackPanel();
+        Grid.SetRow(work, 1);
+        main.Children.Add(work);
+        work.Children.Add(pairingPanel);
+
+        // Before a pack exists, its install card shows here: the YouTube card takes the pairing panel's place,
+        // the live card sits above the player, whose Prepare/Play wait for it.
+        work.Children.Add(setupHost);
+        SetupCard MakeCard(SetupPack pack, Action installed)
+        {
+            var card = new SetupCard(pack, () => setupService()) { HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 760 };
+            card.Installed += () => { installed(); ApplyMode(); };
+            return card;
+        }
+        if (youtubePackMissing) youtubeCard = MakeCard(SetupPack.YouTube, () => youtubePackMissing = false);
+        if (livePackMissing) liveCard = MakeCard(SetupPack.Live, () => livePackMissing = false);
 
         // Video & SRT: the player, its seek bar and the transport actions.
         playerPanel.BorderBrush = Theme.Brush("Rule"); playerPanel.BorderThickness = new Thickness(0, 0, 0, 1);
@@ -221,15 +253,14 @@ public sealed class VideoWindow : Window
         }
         Action("Mở video trong máy", OpenVideo);
         Action("Mở SRT tiếng Anh", OpenSrt);
-        Action("Chuẩn bị", () => _ = PrepareSafelyAsync());
-        Action("Bắt đầu / tiếp tục", () => _ = PlayAsync(), primary: true);
+        prepareButton = Action("Chuẩn bị", () => _ = PrepareSafelyAsync());
+        playButton = Action("Bắt đầu / tiếp tục", () => _ = PlayAsync(), primary: true);
         Action("Tạm dừng", Pause);
         Action("Dừng", () => _ = StopAsync());
         player.Children.Add(transport);
         transportRow = transport;
         playerPanel.Child = player;
-        Grid.SetRow(playerPanel, 1);
-        main.Children.Add(playerPanel);
+        work.Children.Add(playerPanel);
 
         // The current entry, set like the main window's.
         now = new Border { Background = Theme.Brush("Panel"), BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 20, 28, 20) };
@@ -381,7 +412,13 @@ public sealed class VideoWindow : Window
         rail.Active = browserMode ? RailMode.YouTube : RailMode.Video;
         rail.SetState(RailMode.YouTube, paired ? "Đã ghép nối với trình duyệt" : browserMode ? "Chờ ghép nối" : "Qua tiện ích Chrome / Edge");
         pageTitle.Text = browserMode ? "YouTube" : "Video & SRT";
-        pairingPanel.Visibility = browserMode && !paired ? Visibility.Visible : Visibility.Collapsed;
+        pairingPanel.Visibility = browserMode && !paired && !youtubePackMissing ? Visibility.Visible : Visibility.Collapsed;
+        // Each page shows its own pack's card; a running install keeps going while the other page is shown.
+        var card = browserMode ? (youtubePackMissing ? youtubeCard : null) : (livePackMissing ? liveCard : null);
+        if (setupHost.Child != card) setupHost.Child = card;
+        setupHost.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
+        if (prepareButton is not null) prepareButton.IsEnabled = !livePackMissing;
+        if (playButton is not null) playButton.IsEnabled = !livePackMissing;
         playerPanel.Visibility = browserMode ? Visibility.Collapsed : Visibility.Visible;
         now.Visibility = (browserMode ? paired : source.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
         youtubeVoice.Visibility = browserMode ? Visibility.Visible : Visibility.Collapsed;
@@ -740,12 +777,14 @@ public sealed class VideoWindow : Window
     private async Task ShutdownCoreAsync()
     {
         if (allowClose) return;
+        youtubeCard?.Cancel(); liveCard?.Cancel();
         closing = true; timer.Stop(); playing = false; media.Stop(); media.Close(); overlay?.Close(); lifetime.Cancel(); worker?.Abort();
         if (bridge is not null) { await bridge.DisposeAsync(); bridge = null; }
         await StopAsync(); allowClose = true; _ = Dispatcher.BeginInvoke(new Action(Close));
     }
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
+        youtubeCard?.Cancel(); liveCard?.Cancel();
         if (allowClose) return;
         e.Cancel = true;
         if (closing) return;

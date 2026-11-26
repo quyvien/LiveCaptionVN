@@ -270,6 +270,128 @@ internal static class UiSmoke
                         "Local missing-model error is recoverable without Azure credentials");
                     window.Close(); await Until(() => !window.IsVisible);
                     Assert(!window.IsVisible, "Closing after failed startup does not recursively close WPF window");
+
+                    // First-run setup card: the repo has both packs, so normal windows show none.
+                    window = new MainWindow(_ => new FakeSession());
+                    window.Show();
+                    Assert(((Panel)window.FindName("SetupHost")).Children.Count == 0 && Control<Button>("StartButton").IsEnabled, "No setup card when the live pack is installed");
+                    window.Close(); await Until(() => !window.IsVisible);
+
+                    string setupTemp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LiveCaptionVN-card-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        string uvHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(SetupChecks.FakeHost.MakeZip()));
+                        SetupService MakeService(string name, SetupChecks.FakeHost host) =>
+                            new(new LocalModels(System.IO.Path.Combine(setupTemp, name), System.IO.Path.Combine(setupTemp, "app", "local")), host) { UvSha256 = uvHash };
+                        var cardHost = new SetupChecks.FakeHost();
+                        var card = new SetupCard(SetupPack.Live, () => MakeService("ok", cardHost));
+                        int installed = 0; card.Installed += () => installed++;
+                        var cardWindow = new Window { Content = card, Width = 700, Height = 400 };
+                        cardWindow.Resources.MergedDictionaries.Add(Theme.Resources);
+                        cardWindow.Show();
+                        Assert(card.Primary.Content as string == "Tải và cài đặt" && !card.CancelButton.IsVisible, "Setup card offers one primary install action");
+                        Assert(card.NoteMessage.Contains("Tải khoảng 2,7 GB (thêm khoảng 1 GB nếu chưa cài gói YouTube), cần khoảng 6 GB trống.") &&
+                               card.LicenceMessage == "NLLB-200: chỉ dùng phi thương mại (CC-BY-NC-4.0)", "Live card states the honest download/disk size and the NLLB licence");
+                        var ytText = new SetupCard(SetupPack.YouTube, () => MakeService("unused", new SetupChecks.FakeHost()));
+                        Assert(ytText.NoteMessage.Contains("Tải khoảng 1,3 GB, cần khoảng 3 GB trống.") && ytText.LicenceMessage.Contains("Apache-2.0"),
+                            "YouTube card states size, free space and the model licences");
+                        card.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Assert(card.IsRunning && card.CancelButton.IsVisible && !card.Primary.IsVisible, "Setup card switches to running with Cancel");
+                        cardWindow.UpdateLayout();
+                        Assert(card.Bar.IsVisible && card.Bar.ActualWidth >= 400, "Setup progress bar has a visible width while running");
+                        await Until(() => installed == 1);
+                        Assert(cardHost.Calls.Count == 6 && !card.IsRunning, "Setup card runs the install to completion and raises Installed");
+
+                        var failHost = new SetupChecks.FakeHost { FailContaining = "requirements.txt" };
+                        var failCard = new SetupCard(SetupPack.Live, () => MakeService("fail", failHost));
+                        cardWindow.Content = failCard;
+                        failCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => failCard.ErrorMessage.Length > 0);
+                        Assert(failCard.ErrorMessage.Contains("thư viện") && failCard.Primary.Content as string == "Thử lại" && failCard.Primary.IsVisible, "Failed install shows the Vietnamese error and Thử lại");
+                        failHost.FailContaining = null;
+                        failCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => failCard.ErrorMessage.Length == 0 && !failCard.IsRunning);
+                        Assert(failHost.Calls.Any(c => c.EndsWith("download_models.py")), "Thử lại resumes and finishes the install");
+                        int attempts = 0; var oddHost = new SetupChecks.FakeHost();
+                        var oddCard = new SetupCard(SetupPack.Live, () => attempts++ == 0 ? throw new UnauthorizedAccessException("từ chối truy cập") : MakeService("odd", oddHost));
+                        cardWindow.Content = oddCard;
+                        oddCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => oddCard.ErrorMessage.Length > 0);
+                        Assert(oddCard.ErrorMessage.Contains("từ chối truy cập") && oddCard.Primary.Content as string == "Thử lại" && !oddCard.IsRunning, "Unexpected exception ends in the error state with Thử lại");
+                        oddCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => oddCard.ErrorMessage.Length == 0 && !oddCard.IsRunning && oddHost.Calls.Count == 6);
+                        Assert(attempts == 2, "A second click after an unexpected exception runs again");
+
+                        var stuckHost = new SetupChecks.FakeHost { Block = new TaskCompletionSource().Task };
+                        var stuckCard = new SetupCard(SetupPack.Live, () => MakeService("stuck", stuckHost));
+                        cardWindow.Content = stuckCard;
+                        stuckCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await stuckHost.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                        stuckCard.Cancel();
+                        await Until(() => !stuckCard.IsRunning);
+                        Assert(stuckCard.Primary.IsVisible && stuckCard.ErrorMessage.Length == 0 && stuckCard.Primary.Content as string == "Tải và cài đặt",
+                            "Cancel() stops a running install and returns the card to idle");
+                        var afterHost = new SetupChecks.FakeHost();
+                        var afterCard = new SetupCard(SetupPack.Live, () => MakeService("after-cancel", afterHost));
+                        cardWindow.Content = afterCard;
+                        afterCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => !afterCard.IsRunning);
+                        Assert(afterCard.ErrorMessage.Length == 0 && afterHost.Calls.Count == 6, "After Cancel() the install lock is free for the next install");
+                        cardWindow.Close();
+
+                        var missingHost = new SetupChecks.FakeHost();
+                        window = new MainWindow(_ => new FakeSession(), livePackPresent: () => false, setupService: () => MakeService("window", missingHost));
+                        window.Show();
+                        var windowCard = (SetupCard)((Panel)window.FindName("SetupHost")).Children[0];
+                        Assert(windowCard.Visibility == Visibility.Visible && !Control<Button>("StartButton").IsEnabled, "Missing live pack shows the card and keeps Start disabled");
+                        windowCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await Until(() => windowCard.Visibility == Visibility.Collapsed);
+                        Assert(Control<Button>("StartButton").IsEnabled, "Installed hides the card and re-enables Start");
+                        window.Close(); await Until(() => !window.IsVisible);
+
+                        var closeHost = new SetupChecks.FakeHost { Block = new TaskCompletionSource().Task };
+                        window = new MainWindow(_ => new FakeSession(), livePackPresent: () => false, setupService: () => MakeService("close", closeHost));
+                        window.Show();
+                        var closeCard = (SetupCard)((Panel)window.FindName("SetupHost")).Children[0];
+                        closeCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await closeHost.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                        window.Close(); await Until(() => !window.IsVisible && !closeCard.IsRunning);
+                        Assert(!closeCard.IsRunning, "Closing the main window cancels a running install");
+
+                        var ytHost = new SetupChecks.FakeHost();
+                        var ytWindow = new VideoWindow(null, null, () => false, () => MakeService("yt", ytHost), livePackPresent: () => true);
+                        try
+                        {
+                            ytWindow.Show(); ytWindow.ShowMode(RailMode.YouTube);
+                            Assert(ytWindow.SetupCardVisible && !ytWindow.PairingVisible && ytWindow.YouTubeSetupCard is not null, "Missing YouTube pack shows the card in place of pairing");
+                            ytWindow.YouTubeSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await Until(() => !ytWindow.SetupCardVisible);
+                            Assert(ytWindow.PairingVisible && ytHost.Calls.Count == 9, "Installed hides the YouTube card and shows pairing");
+                        }
+                        finally { await ytWindow.ShutdownAsync(); }
+
+                        var videoHost = new SetupChecks.FakeHost();
+                        var videoWindow = new VideoWindow(null, null, () => true, () => MakeService("video", videoHost), livePackPresent: () => false);
+                        try
+                        {
+                            videoWindow.Show(); videoWindow.ShowMode(RailMode.Video);
+                            Assert(videoWindow.SetupCardVisible && videoWindow.ShownSetupCard == videoWindow.LiveSetupCard && videoWindow.LiveSetupCard is not null &&
+                                   !videoWindow.PrepareEnabled && !videoWindow.PlayEnabled, "Missing live pack shows the live card on Video & SRT and disables Prepare/Play");
+                            videoWindow.LiveSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await Until(() => !videoWindow.SetupCardVisible);
+                            Assert(videoWindow.PrepareEnabled && videoWindow.PlayEnabled && videoHost.Calls.Count == 6, "Installed hides the live card and enables Prepare/Play");
+                        }
+                        finally { await videoWindow.ShutdownAsync(); }
+
+                        var videoCloseHost = new SetupChecks.FakeHost { Block = new TaskCompletionSource().Task };
+                        var closingVideo = new VideoWindow(null, null, () => true, () => MakeService("video-close", videoCloseHost), livePackPresent: () => false);
+                        closingVideo.Show();
+                        closingVideo.LiveSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await videoCloseHost.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                        closingVideo.Close(); await Until(() => !closingVideo.IsVisible && !closingVideo.LiveSetupCard!.IsRunning);
+                        Assert(!closingVideo.LiveSetupCard!.IsRunning, "Closing the video window cancels a running install");
+                    }
+                    finally { try { System.IO.Directory.Delete(setupTemp, true); } catch (System.IO.IOException) { } }
                 }
                 catch (Exception ex) { failure = ex; }
                 finally

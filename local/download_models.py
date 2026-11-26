@@ -5,7 +5,8 @@ import pathlib
 import urllib.request
 from huggingface_hub import snapshot_download
 
-root = pathlib.Path(__file__).resolve().parents[1]
+import os
+root = pathlib.Path(os.environ.get("LIVECAPTIONVN_DATA") or pathlib.Path(__file__).resolve().parents[1])
 models = root / "models"
 parser = argparse.ArgumentParser()
 parser.add_argument("--sample", action="store_true")

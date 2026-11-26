@@ -47,7 +47,7 @@ public sealed class LocalWorker : IAsyncDisposable
         else if (!File.Exists(python) ||
                  !Directory.Exists(Path.Combine(models.Root, "models",
                      mode == LocalWorkerMode.YouTubeTranslation ? "opus-mt-en-vi" : "vieneu-v3-turbo")))
-            throw new UserMessageException("Thiếu model YouTube hoặc Python. Chạy scripts/Setup-YouTubeLocal.ps1.");
+            throw new UserMessageException("Thiếu model YouTube hoặc Python. Mở trang YouTube và bấm “Tải và cài đặt” hoặc “Thử lại”.");
         var info = new ProcessStartInfo(python)
         {
             UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
@@ -55,7 +55,7 @@ public sealed class LocalWorker : IAsyncDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = models.Root
         };
-        string script = !youtubeRuntime ? models.Worker : Path.Combine(models.Root, "local", "youtube_worker.py");
+        string script = !youtubeRuntime ? models.Worker : Path.Combine(models.Scripts, "youtube_worker.py");
         foreach (string arg in new[] { "-u", script, models.Root }) info.ArgumentList.Add(arg);
         if (mode != LocalWorkerMode.Video)
             info.ArgumentList.Add(mode is LocalWorkerMode.LiveTranslation or LocalWorkerMode.YouTubeTranslation ? "translate" : "synthesize");
@@ -73,7 +73,7 @@ public sealed class LocalWorker : IAsyncDisposable
         string? ready = await process.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(120), token).ConfigureAwait(false);
         using var result = JsonDocument.Parse(ready ?? "{}");
         if (!result.RootElement.TryGetProperty("ready", out var ok) || !ok.GetBoolean())
-            throw new UserMessageException($"Không nạp được {modelName}. Chạy scripts/{(youtubeRuntime ? "Setup-YouTubeLocal.ps1" : "Setup-LocalMode.ps1")}.");
+            throw new UserMessageException($"Không nạp được {modelName}. Mở trang {(youtubeRuntime ? "YouTube" : "Nghe trực tiếp (hoặc Video & SRT)")} và bấm “Tải và cài đặt” hoặc “Thử lại”.");
     }
     public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null)
     {

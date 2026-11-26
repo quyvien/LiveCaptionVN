@@ -3,7 +3,9 @@ from pathlib import Path
 
 from huggingface_hub import snapshot_download
 
-models = Path(__file__).resolve().parents[1] / "models"
+import os
+
+models = Path(os.environ.get("LIVECAPTIONVN_DATA") or Path(__file__).resolve().parents[1]) / "models"
 snapshot_download("Helsinki-NLP/opus-mt-en-vi", local_dir=models / "opus-mt-en-vi", token=False,
                   allow_patterns=["*.json", "*.spm", "pytorch_model.bin", "README.md"])
 snapshot_download("pnnbao-ump/VieNeu-TTS-v3-Turbo", local_dir=models / "vieneu-v3-turbo", token=False,
