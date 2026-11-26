@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private CaptionSession? session;
     private long generation;
     private bool closing;
+    private bool setupPending;
     private bool allowClose;
     private bool stopRequested;
     private bool preparingReading;
@@ -35,7 +36,8 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(mode => mode switch { 1 => new MockSession(), 3 => new LocalSession(), _ => new SystemAudioSession(mode == 2) }) { }
 
-    internal MainWindow(Func<int, CaptionSession> createSession, Func<IReadbackAudio>? createReadbackAudio = null, bool revealAzureOptions = false)
+    internal MainWindow(Func<int, CaptionSession> createSession, Func<IReadbackAudio>? createReadbackAudio = null, bool revealAzureOptions = false,
+        Func<bool>? livePackPresent = null, Func<SetupService>? setupService = null)
     {
         this.createSession = createSession;
         builtInAudio = createReadbackAudio is null;
@@ -59,6 +61,20 @@ public partial class MainWindow : Window
         Rail.Navigate += mode => { Rail.Active = RailMode.Live; if (mode != RailMode.Live) _ = OpenVideoAsync(mode); };
         Rail.OverlayRequested += () => Overlay_Click(this, new RoutedEventArgs());
         UpdateModeControls();
+        if (!(livePackPresent ?? (() => LocalModels.Discover().HasLivePack))())
+        {
+            var card = new SetupCard(SetupPack.Live, setupService ?? (() => new SetupService(LocalModels.Discover())));
+            SetupHost.Margin = new Thickness(28, 18, 28, 0);
+            SetupHost.Children.Add(card);
+            setupPending = true; StartButton.IsEnabled = false;
+            StatusText.Text = "Cần cài gói Nghe trực tiếp trước khi bắt đầu.";
+            card.Installed += () =>
+            {
+                setupPending = false; card.Visibility = Visibility.Collapsed; SetupHost.Margin = new Thickness(0);
+                StartButton.IsEnabled = !closing; UpdateModeControls();
+                StatusText.Text = "Đã cài xong. Phát âm thanh tiếng Anh bất kỳ trên máy, rồi bấm Bắt đầu.";
+            };
+        }
         uiReady = true;
         UpdateRailSummary();
         UpdatePrivacy();
@@ -166,7 +182,7 @@ public partial class MainWindow : Window
         if (!await transition.WaitAsync(0)) return;
         try
         {
-            if (session is not null || closing) return;
+            if (session is not null || closing || setupPending) return;
             if (videoWindow is not null) { StatusText.Text = "Đóng cửa sổ Xem video trước khi phiên dịch trực tiếp."; return; }
             Diagnostics.Mark("live_start");
             stopRequested = false;
@@ -265,7 +281,7 @@ public partial class MainWindow : Window
     private void SetIdle()
     {
         LevelBar.Value = 0; LevelText.Text = "0%";
-        StartButton.IsEnabled = !closing; ModeBox.IsEnabled = !closing; StopButton.IsEnabled = false;
+        StartButton.IsEnabled = !closing && !setupPending; ModeBox.IsEnabled = !closing; StopButton.IsEnabled = false;
         DeviceText.Text = "Không thu âm.";
         Rail.SetState(RailMode.Live, "Mọi âm thanh trên máy");
         sessionClock.Stop(); activity.Reset();

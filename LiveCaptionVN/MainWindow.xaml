@@ -12,7 +12,7 @@
   <local:AppRail x:Name="Rail"/>
   <Grid Grid.Column="1">
    <Grid.RowDefinitions>
-    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
    </Grid.RowDefinitions>
 
@@ -32,8 +32,11 @@
     </DockPanel>
    </Border>
 
+   <!-- First-run: shown only while the live model pack is missing. -->
+   <StackPanel x:Name="SetupHost" Grid.Row="1" Margin="28,18,28,0"/>
+
    <!-- Session settings: source, voice, tempo, input level; then the honest fine print. -->
-   <Border Grid.Row="1" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="28,12,28,12">
+   <Border Grid.Row="2" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="28,12,28,12">
     <StackPanel>
      <WrapPanel VerticalAlignment="Center">
       <StackPanel x:Name="SourcePanel" Orientation="Horizontal" Margin="0,0,22,6" VerticalAlignment="Center">
@@ -79,7 +82,7 @@
    </Border>
 
    <!-- The current entry: English headword, Vietnamese sense, usage label for its state. -->
-   <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="28,22,28,22">
+   <Border Grid.Row="3" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="28,22,28,22">
     <Grid>
      <Grid.ColumnDefinitions><ColumnDefinition Width="60"/><ColumnDefinition/><ColumnDefinition Width="210"/></Grid.ColumnDefinitions>
      <TextBlock x:Name="EntryNumber" FontFamily="{StaticResource CaptionFont}" FontWeight="Bold" FontSize="15" Foreground="{DynamicResource Oxblood}" Margin="0,5,0,0"
@@ -99,11 +102,11 @@
     </Grid>
    </Border>
 
-   <DockPanel Grid.Row="3" Margin="28,18,28,6">
+   <DockPanel Grid.Row="4" Margin="28,18,28,6">
     <TextBlock Text="LỊCH SỬ" Style="{StaticResource SectionHead}"/>
     <TextBlock Text="mới nhất trước · chỉ giữ trong bộ nhớ" Style="{StaticResource Note}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Bottom"/>
    </DockPanel>
-   <ListBox Grid.Row="4" x:Name="HistoryList" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Rule}" Background="Transparent" Margin="28,0,28,0"
+   <ListBox Grid.Row="5" x:Name="HistoryList" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Rule}" Background="Transparent" Margin="28,0,28,0"
             ItemTemplate="{StaticResource EntryTemplate}" ItemContainerStyle="{StaticResource EntryItem}"
             ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Lịch sử phụ đề"/>

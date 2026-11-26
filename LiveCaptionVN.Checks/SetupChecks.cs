@@ -7,7 +7,7 @@ internal static class SetupChecks
 {
     sealed class Sync<T>(Action<T> handler) : IProgress<T> { public void Report(T value) => handler(value); }
 
-    sealed class FakeHost : ISetupHost
+    internal sealed class FakeHost : ISetupHost
     {
         public List<string> Calls = new();
         public List<IReadOnlyDictionary<string, string>> Envs = new();
@@ -31,7 +31,10 @@ internal static class SetupChecks
         {
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
-            using (var w = new StreamWriter(zip.CreateEntry("uv.exe").Open())) w.Write("fake uv");
+            {
+                var entry = zip.CreateEntry("uv.exe"); entry.LastWriteTime = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero); // Deterministic bytes, so the SHA256 is stable.
+                using var w = new StreamWriter(entry.Open()); w.Write("fake uv");
+            }
             return ms.ToArray();
         }
     }

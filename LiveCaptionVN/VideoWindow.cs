@@ -57,10 +57,14 @@ public sealed class VideoWindow : Window
     private readonly Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)> createBrowserBackend;
     internal MediaElement Player => media;
     internal double CurrentPosition => media.Position.TotalSeconds;
+    internal bool SetupCardVisible => setupHost.Visibility == Visibility.Visible;
+    internal bool PairingVisible => pairingPanel.Visibility == Visibility.Visible;
+    internal SetupCard? YouTubeSetupCard => setupHost.Child as SetupCard;
 
     public VideoWindow() : this(null) { }
     internal VideoWindow(Func<CancellationToken, Task<IVideoPreparation>>? createBackend,
-        Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)>? createBrowserBackend = null)
+        Func<(Func<SubtitleCue, CancellationToken, Task<string>>, IReadbackAudio)>? createBrowserBackend = null,
+        Func<bool>? youtubePackPresent = null, Func<SetupService>? setupService = null)
     {
         this.createBackend = createBackend;
         this.createBrowserBackend = createBrowserBackend ?? (() =>
@@ -68,6 +72,8 @@ public sealed class VideoWindow : Window
             var backend = youtubeLocal = new YouTubeLocalBackend(LocalModels.Discover());
             return (backend.TranslateAsync, backend);
         });
+        youtubePackMissing = !(youtubePackPresent ?? (() => LocalModels.Discover().HasYouTubePack))();
+        this.setupService = setupService ?? (() => new SetupService(LocalModels.Discover()));
         BuildLayout();
         media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
         media.MediaEnded += (_, _) => { playing = false; Tick(); };
@@ -88,6 +94,9 @@ public sealed class VideoWindow : Window
     private readonly AppRail rail = new();
     private readonly TextBlock pageTitle = new();
     private readonly Border pairingPanel = new();
+    private readonly Border setupHost = new() { BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 22, 28, 24), Background = Theme.Brush("Paper") };
+    private bool youtubePackMissing;
+    private Func<SetupService> setupService = null!;
     private readonly Border playerPanel = new();
     private Border now = new();
     private readonly TextBlock nowLabel = new();
@@ -191,6 +200,17 @@ public sealed class VideoWindow : Window
         pairingPanel.Child = pairing;
         Grid.SetRow(pairingPanel, 1);
         main.Children.Add(pairingPanel);
+
+        // Before the YouTube pack exists, its install card takes the pairing panel's place.
+        Grid.SetRow(setupHost, 1);
+        main.Children.Add(setupHost);
+        if (youtubePackMissing)
+        {
+            var card = new SetupCard(SetupPack.YouTube, () => setupService());
+            card.HorizontalAlignment = HorizontalAlignment.Left; card.MaxWidth = 760;
+            card.Installed += () => { youtubePackMissing = false; setupHost.Child = null; ApplyMode(); };
+            setupHost.Child = card;
+        }
 
         // Video & SRT: the player, its seek bar and the transport actions.
         playerPanel.BorderBrush = Theme.Brush("Rule"); playerPanel.BorderThickness = new Thickness(0, 0, 0, 1);
@@ -381,7 +401,8 @@ public sealed class VideoWindow : Window
         rail.Active = browserMode ? RailMode.YouTube : RailMode.Video;
         rail.SetState(RailMode.YouTube, paired ? "Đã ghép nối với trình duyệt" : browserMode ? "Chờ ghép nối" : "Qua tiện ích Chrome / Edge");
         pageTitle.Text = browserMode ? "YouTube" : "Video & SRT";
-        pairingPanel.Visibility = browserMode && !paired ? Visibility.Visible : Visibility.Collapsed;
+        pairingPanel.Visibility = browserMode && !paired && !youtubePackMissing ? Visibility.Visible : Visibility.Collapsed;
+        setupHost.Visibility = browserMode && youtubePackMissing ? Visibility.Visible : Visibility.Collapsed;
         playerPanel.Visibility = browserMode ? Visibility.Collapsed : Visibility.Visible;
         now.Visibility = (browserMode ? paired : source.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
         youtubeVoice.Visibility = browserMode ? Visibility.Visible : Visibility.Collapsed;
