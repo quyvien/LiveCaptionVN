@@ -56,7 +56,7 @@ VI: Gửi phụ đề tiếng Anh và vị trí phát của video YouTube trong 
 ## Permission justifications
 
 - `storage`: Keeps the current session (paired tab, pairing code, and whether the extension muted the tab) in `chrome.storage.session` so the session survives the background service worker restarting and the tab can be unmuted correctly. Session storage is cleared when the browser closes; nothing is saved long term.
-- `activeTab`: Lets the popup identify the YouTube tab the user is viewing when they click "Dịch video này", and mute/unmute that tab.
+- No `tabs` or `activeTab` permission: when the user clicks "Dịch video này", the extension finds the current tab with `chrome.tabs.query` and checks that its URL is a YouTube video; the YouTube host permissions below already make that URL readable, and muting/unmuting the paired tab needs no permission.
 - Host permission `http://127.0.0.1:18765/*`: The only place data is sent. This is the LiveCaptionVN desktop app listening on the user's own computer.
 - Host permissions `https://www.youtube.com/*` and `https://m.youtube.com/*`: Content scripts run only on YouTube pages to read the already-downloaded English caption track, the displayed captions, and the video's playback position. No other sites are accessed.
 - Content scripts in the page's main world (`caption-track.js`, `player-metadata.js`): Needed to see the caption data and player state that the YouTube page itself holds. They only read, and pass the result to the extension's own content script through hidden page elements.
