@@ -18,7 +18,7 @@ public interface ISetupHost
     long FreeBytes(string path);
 }
 
-/// <summary>Replays Setup-LocalMode.ps1 / Setup-YouTubeLocal.ps1 so the app can install its own runtime and models.</summary>
+/// <summary>Replays the old Setup-LocalMode.ps1 / Setup-YouTubeLocal.ps1 steps so the app can install its own runtime and models.</summary>
 public sealed class SetupService(LocalModels models, ISetupHost? host = null)
 {
     const string UvUrl = "https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip";
@@ -33,7 +33,7 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
     /// <summary>Expected SHA256 of the uv zip (overridable for checks).</summary>
     public string UvSha256 { get; init; } = "529E78A9CEC6CD7E3E014F7ECD8BDA0C113969D4ED0F2EFEEDB85C30943325B8";
 
-    public static long RequiredFreeBytes(SetupPack pack) => (pack == SetupPack.YouTube ? 2L : 5L) * 1024 * 1024 * 1024;
+    public static long RequiredFreeBytes(SetupPack pack) => (pack == SetupPack.YouTube ? 4L : 8L) * 1024 * 1024 * 1024;
 
     sealed record Step(string Marker, string Title, double Weight, Func<Action<double>, Task> Run, Func<bool>? AlreadyDone = null);
 
@@ -55,7 +55,18 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         ["LIVECAPTIONVN_DATA"] = models.Root,
     };
 
+    /// <summary>Both packs share the base venv, uv cache and markers, so only one install runs at a time, app-wide.</summary>
+    static readonly SemaphoreSlim InstallGate = new(1, 1);
+
     public async Task InstallAsync(SetupPack pack, IProgress<SetupProgress> progress, CancellationToken token)
+    {
+        if (!await InstallGate.WaitAsync(0, CancellationToken.None))
+            throw new UserMessageException("Đang cài một gói khác, hãy chờ xong rồi thử lại.");
+        try { await InstallCoreAsync(pack, progress, token); }
+        finally { InstallGate.Release(); }
+    }
+
+    async Task InstallCoreAsync(SetupPack pack, IProgress<SetupProgress> progress, CancellationToken token)
     {
         try
         {
@@ -69,8 +80,10 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         this.token = token;
         Log($"=== Cài đặt gói {pack} {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===");
 
+        var steps = BuildSteps(pack);
+        bool StepDone(Step step) => File.Exists(MarkerPath(step.Marker)) || (step.AlreadyDone?.Invoke() ?? false);
         long need = RequiredFreeBytes(pack);
-        long free = host.FreeBytes(models.Root);
+        long free = steps.All(StepDone) ? long.MaxValue : host.FreeBytes(models.Root); // A no-op rerun needs no space.
         if (free < need)
         {
             string text = $"Ổ đĩa chứa {models.Root} chỉ còn {free / 1024 / 1024 / 1024.0:0.0} GB trống; cần ít nhất {need / 1024 / 1024 / 1024} GB. Hãy giải phóng dung lượng rồi thử lại.";
@@ -78,7 +91,6 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
             throw new UserMessageException(text);
         }
 
-        var steps = BuildSteps(pack);
         double total = steps.Sum(s => s.Weight), done = 0, last = 0;
         void Report(string title, double fraction, string? detail)
         {
@@ -91,7 +103,7 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         {
             token.ThrowIfCancellationRequested();
             double start = done;
-            if (File.Exists(MarkerPath(step.Marker)) || (step.AlreadyDone?.Invoke() ?? false))
+            if (StepDone(step))
             {
                 done += step.Weight;
                 Report(step.Title, done / total, "Đã có sẵn");

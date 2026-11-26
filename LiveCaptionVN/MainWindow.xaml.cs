@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private long generation;
     private bool closing;
     private bool setupPending;
+    private SetupCard? setupCard;
     private bool allowClose;
     private bool stopRequested;
     private bool preparingReading;
@@ -63,7 +64,7 @@ public partial class MainWindow : Window
         UpdateModeControls();
         if (!(livePackPresent ?? (() => LocalModels.Discover().HasLivePack))())
         {
-            var card = new SetupCard(SetupPack.Live, setupService ?? (() => new SetupService(LocalModels.Discover())));
+            var card = setupCard = new SetupCard(SetupPack.Live, setupService ?? (() => new SetupService(LocalModels.Discover())));
             SetupHost.Margin = new Thickness(28, 18, 28, 0);
             SetupHost.Children.Add(card);
             setupPending = true; StartButton.IsEnabled = false;
@@ -113,6 +114,7 @@ public partial class MainWindow : Window
         videoWindow.Closed += (_, _) => { videoWindow = null; if (!closing) { Show(); Activate(); } };
         videoWindow.Fallback += () => { ModeBox.SelectedIndex = 3; StatusText.Text = "Phát video, rồi bấm Bắt đầu để phiên dịch trực tiếp."; Show(); Activate(); };
         videoWindow.Show();
+        setupCard?.Cancel(); // A hidden window must not keep installing; the video window has its own card.
         Hide();
         videoWindow.ShowMode(mode);
     }
@@ -316,6 +318,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true; StartButton.IsEnabled = false;
+        setupCard?.Cancel();
         overlay?.Close();
         if (videoWindow is not null) await videoWindow.ShutdownAsync();
         session?.RequestStop();

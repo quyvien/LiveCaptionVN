@@ -20,11 +20,16 @@ internal static class SetupChecks
             progress.Report(0.5); File.WriteAllBytes(path, Zip); progress.Report(1);
             return Task.CompletedTask;
         }
-        public Task<int> RunAsync(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, Action<string> line, CancellationToken token)
+        /// <summary>When set, every command waits on this before finishing (to hold an install open).</summary>
+        public Task? Block;
+        public TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<int> RunAsync(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, Action<string> line, CancellationToken token)
         {
             string call = Path.GetFileName(exe) + " " + string.Join(" ", args.Select(a => a.Replace('\\', '/')));
             Calls.Add(call); line("out: " + call); Envs.Add(env);
-            return Task.FromResult(FailContaining is not null && call.Contains(FailContaining) ? 3 : 0);
+            Entered.TrySetResult();
+            if (Block is not null) await Block.WaitAsync(token);
+            return FailContaining is not null && call.Contains(FailContaining) ? 3 : 0;
         }
         public long FreeBytes(string path) => Free;
         public static byte[] MakeZip()
@@ -49,8 +54,8 @@ internal static class SetupChecks
             var steps = new List<SetupProgress>();
             var progress = new Sync<SetupProgress>(steps.Add);
 
-            check(SetupService.RequiredFreeBytes(SetupPack.YouTube) == 2L * 1024 * 1024 * 1024 &&
-                  SetupService.RequiredFreeBytes(SetupPack.Live) == 5L * 1024 * 1024 * 1024, "Required free space is 2 GB (YouTube) / 5 GB (Live)");
+            check(SetupService.RequiredFreeBytes(SetupPack.YouTube) == 4L * 1024 * 1024 * 1024 &&
+                  SetupService.RequiredFreeBytes(SetupPack.Live) == 8L * 1024 * 1024 * 1024, "Required free space is 4 GB (YouTube) / 8 GB (Live)");
 
             var low = new FakeHost { Free = SetupService.RequiredFreeBytes(SetupPack.YouTube) - 1 };
             string? lowMessage = null;
@@ -92,6 +97,15 @@ internal static class SetupChecks
             new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult();
             check(host.Calls.Count == 0 && steps.Count > 0 && steps[^1].Fraction == 1.0, "A second run after every step is done issues no commands");
 
+            host.Free = 0; string? fullMessage = null;
+            try { new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult(); }
+            catch (UserMessageException ex) { fullMessage = ex.Message; }
+            check(fullMessage is null && host.Calls.Count == 0, "A no-op rerun on a full drive succeeds (disk check skipped when every step has its marker)");
+            try { new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult(); }
+            catch (UserMessageException ex) { fullMessage = ex.Message; }
+            check(fullMessage is not null && fullMessage.Contains("GB") && host.Calls.Count == 0, "A pack with work left still checks free space");
+            host.Free = long.MaxValue;
+
             new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult();
             check(host.Calls.SequenceEqual(new[] { $"python.exe {scripts}/download_models.py" }), "Live pack after YouTube only downloads the live models");
 
@@ -116,6 +130,21 @@ internal static class SetupChecks
             failHost.FailContaining = null; failHost.Calls.Clear();
             new SetupService(fail, failHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult();
             check(failHost.Calls.Count == 2, "Retry resumes at the failed step");
+
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var slowHost = new FakeHost { Block = release.Task };
+            var first = Task.Run(() => new SetupService(Fresh("slow"), slowHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default));
+            slowHost.Entered.Task.Wait(TimeSpan.FromSeconds(10));
+            var otherHost = new FakeHost();
+            string? busyMessage = null;
+            try { new SetupService(Fresh("other"), otherHost) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult(); }
+            catch (UserMessageException ex) { busyMessage = ex.Message; }
+            release.SetResult();
+            bool firstFinished = first.Wait(TimeSpan.FromSeconds(10)) && first.IsCompletedSuccessfully;
+            check(busyMessage == "Đang cài một gói khác, hãy chờ xong rồi thử lại." && otherHost.Calls.Count == 0 && firstFinished,
+                "A second install while one is running is refused in Vietnamese and runs nothing");
+            new SetupService(Fresh("other"), otherHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult();
+            check(otherHost.Calls.Count == 6, "The install lock is released once the first install ends");
         }
         finally { try { Directory.Delete(temp, true); } catch (IOException) { } }
     }
@@ -123,6 +152,10 @@ internal static class SetupChecks
     public static void Run(Action<bool, string> check)
     {
         RunSetupService(check);
+        string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "LiveCaptionVN"));
+        string worker = File.ReadAllText(Path.Combine(source, "LocalWorker.cs")) + File.ReadAllText(Path.Combine(source, "LocalModels.cs"));
+        check(!worker.Contains("Setup-LocalMode.ps1") && !worker.Contains("Setup-YouTubeLocal.ps1") && worker.Contains("“Tải và cài đặt” hoặc “Thử lại”"),
+            "Missing-model errors point to the setup card, not unshipped PowerShell scripts");
         string temp = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         string? oldHome = Environment.GetEnvironmentVariable("LIVECAPTIONVN_HOME");
@@ -130,14 +163,21 @@ internal static class SetupChecks
         {
             Environment.SetEnvironmentVariable("LIVECAPTIONVN_HOME", temp);
             check(LocalModels.Discover(Path.Combine(temp, "app")).Root == Path.GetFullPath(temp), "LIVECAPTIONVN_HOME overrides discovery");
+            string app = Path.Combine(temp, "app");
+            Directory.CreateDirectory(Path.Combine(app, "local")); File.WriteAllText(Path.Combine(app, "local", "worker.py"), "");
+            check(LocalModels.Discover(app).Scripts == Path.Combine(app, "local"), "LIVECAPTIONVN_HOME without scripts uses the app folder's local scripts");
+            Directory.CreateDirectory(Path.Combine(temp, "local")); File.WriteAllText(Path.Combine(temp, "local", "worker.py"), "");
+            check(LocalModels.Discover(app).Scripts == Path.Combine(Path.GetFullPath(temp), "local"), "LIVECAPTIONVN_HOME with its own local/worker.py keeps those scripts");
+            Directory.Delete(Path.Combine(temp, "local"), true);
             Environment.SetEnvironmentVariable("LIVECAPTIONVN_HOME", null);
 
-            string app = Path.Combine(temp, "app");
-            Directory.CreateDirectory(app);
             var installed = LocalModels.Discover(app);
             check(installed.Root == Path.GetFullPath(LocalModels.DataRoot) && installed.Scripts == Path.Combine(app, "local"),
                 "Installed build uses the per-user data root and app-shipped scripts");
-            check(LocalModels.DataRoot.EndsWith(Path.Combine("LiveCaptionVN", "data")), "Data root lives under LiveCaptionVN/data");
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            check(LocalModels.DataRoot == Path.Combine(localAppData, "LiveCaptionVN-data") &&
+                  !LocalModels.DataRoot.StartsWith(Path.Combine(localAppData, "LiveCaptionVN") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                "Data root is %LOCALAPPDATA%/LiveCaptionVN-data, outside the Velopack install folder");
             check(installed.Worker == Path.Combine(app, "local", "worker.py"), "Worker script comes from the app folder");
 
             string repo = Path.Combine(temp, "repo");
@@ -158,6 +198,19 @@ internal static class SetupChecks
             Directory.CreateDirectory(onnx); File.WriteAllText(Path.Combine(onnx, "vieneu_prefill.onnx"), "x");
             check(models.HasYouTubePack, "HasYouTubePack is true once runtime and models exist");
             check(!models.HasLivePack, "HasLivePack is false without the live models");
+
+            string setup = Path.Combine(root, ".local-runtime", "setup");
+            Directory.CreateDirectory(setup);
+            check(!models.HasYouTubePack, "HasYouTubePack is false when the in-app setup folder lacks youtube-models.done");
+            File.WriteAllText(Path.Combine(setup, "youtube-models.done"), "x");
+            check(models.HasYouTubePack, "HasYouTubePack is true once youtube-models.done exists");
+
+            foreach (string file in models.MissingFiles()) { Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, "x"); }
+            check(!models.HasLivePack, "HasLivePack is false with the files but no live-models.done in the setup folder");
+            File.WriteAllText(Path.Combine(setup, "live-models.done"), "x");
+            check(models.HasLivePack, "HasLivePack is true once live-models.done exists");
+            Directory.Delete(setup, true);
+            check(models.HasLivePack && models.HasYouTubePack, "Script installs without a setup folder still count as installed");
         }
         finally
         {
