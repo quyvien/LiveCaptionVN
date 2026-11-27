@@ -1,5 +1,7 @@
 # LiveCaptionVN
 
+> **Người dùng:** chỉ cần tải `LiveCaptionVN-win-Setup.exe` và làm theo **[Hướng dẫn cài đặt và sử dụng](HUONG-DAN-CAI-DAT.md)**. Không cần cài .NET, Python hay chạy lệnh nào. Phần bên dưới dành cho người phát triển.
+
 **Luồng mới:** nút **Phụ đề nổi** mở cửa sổ kéo thả, ghim, chọn song ngữ/Việt và bật/tắt giọng. Nút **Xem video + SRT / YouTube** mở trình phát video cục bộ, tự nhận SRT cùng tên và chuẩn bị NLLB/Piper trước mốc phát. Tiện ích Chrome/Edge đồng bộ vị trí YouTube thật; nếu không có track tiếng Anh có thể truy cập, dùng SRT được phép sử dụng hoặc chuyển sang phiên dịch trực tiếp. Xem [cách chạy và kiểm thử](LiveCaptionVN/VIDEO-MODE.md) và [kết quả triển khai](LiveCaptionVN/IMPLEMENTATION-2026-11-14.md).
 
 Mục tiêu chính: **lồng tiếng Việt trực tiếp khi xem YouTube trên Windows 11**. Một lần bấm **Bắt đầu** mở cả phiên nghe tiếng Anh, dịch, phụ đề song ngữ và giọng AI trong khi video tiếp tục chạy. Ứng dụng dùng WPF / .NET 10, có backend trên máy và backend Azure chọn riêng.
