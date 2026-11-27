@@ -65,7 +65,7 @@ public sealed class LocalWorker : IAsyncDisposable
         info.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
         if (youtubeRuntime)
             info.Environment["HF_HUB_CACHE"] = Path.Combine(models.Root, "models", "youtube-hf");
-        info.Environment.Remove("SPEECH_KEY"); info.Environment.Remove("SPEECH_REGION"); info.Environment.Remove("HF_TOKEN");
+        ChildProcess.RemoveSecrets(info.Environment);
         process = Process.Start(info) ?? throw new UserMessageException("Không mở được runtime Python trên máy.");
         // Drain stderr without writing user text/audio or model traces to disk.
         errors = Task.Run(async () => { while (await process.StandardError.ReadLineAsync().ConfigureAwait(false) is not null) { } });

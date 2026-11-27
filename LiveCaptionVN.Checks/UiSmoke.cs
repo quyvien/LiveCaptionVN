@@ -300,9 +300,9 @@ internal static class UiSmoke
                         cardWindow.UpdateLayout();
                         Assert(card.Bar.IsVisible && card.Bar.ActualWidth >= 400, "Setup progress bar has a visible width while running");
                         await Until(() => installed == 1);
-                        Assert(cardHost.Calls.Count == 6 && !card.IsRunning, "Setup card runs the install to completion and raises Installed");
+                        Assert(cardHost.Calls.Count == 5 && !card.IsRunning, "Setup card runs the install to completion and raises Installed");
 
-                        var failHost = new SetupChecks.FakeHost { FailContaining = "requirements.txt" };
+                        var failHost = new SetupChecks.FakeHost { FailContaining = "requirements.lock" };
                         var failCard = new SetupCard(SetupPack.Live, () => MakeService("fail", failHost));
                         cardWindow.Content = failCard;
                         failCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -319,7 +319,7 @@ internal static class UiSmoke
                         await Until(() => oddCard.ErrorMessage.Length > 0);
                         Assert(oddCard.ErrorMessage.Contains("từ chối truy cập") && oddCard.Primary.Content as string == "Thử lại" && !oddCard.IsRunning, "Unexpected exception ends in the error state with Thử lại");
                         oddCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        await Until(() => oddCard.ErrorMessage.Length == 0 && !oddCard.IsRunning && oddHost.Calls.Count == 6);
+                        await Until(() => oddCard.ErrorMessage.Length == 0 && !oddCard.IsRunning && oddHost.Calls.Count == 5);
                         Assert(attempts == 2, "A second click after an unexpected exception runs again");
 
                         var stuckHost = new SetupChecks.FakeHost { Block = new TaskCompletionSource().Task };
@@ -336,7 +336,7 @@ internal static class UiSmoke
                         cardWindow.Content = afterCard;
                         afterCard.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         await Until(() => !afterCard.IsRunning);
-                        Assert(afterCard.ErrorMessage.Length == 0 && afterHost.Calls.Count == 6, "After Cancel() the install lock is free for the next install");
+                        Assert(afterCard.ErrorMessage.Length == 0 && afterHost.Calls.Count == 5, "After Cancel() the install lock is free for the next install");
                         cardWindow.Close();
 
                         var missingHost = new SetupChecks.FakeHost();
@@ -366,7 +366,7 @@ internal static class UiSmoke
                             Assert(ytWindow.SetupCardVisible && !ytWindow.PairingVisible && ytWindow.YouTubeSetupCard is not null, "Missing YouTube pack shows the card in place of pairing");
                             ytWindow.YouTubeSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await Until(() => !ytWindow.SetupCardVisible);
-                            Assert(ytWindow.PairingVisible && ytHost.Calls.Count == 9, "Installed hides the YouTube card and shows pairing");
+                            Assert(ytWindow.PairingVisible && ytHost.Calls.Count == 7, "Installed hides the YouTube card and shows pairing");
                         }
                         finally { await ytWindow.ShutdownAsync(); }
 
@@ -379,7 +379,7 @@ internal static class UiSmoke
                                    !videoWindow.PrepareEnabled && !videoWindow.PlayEnabled, "Missing live pack shows the live card on Video & SRT and disables Prepare/Play");
                             videoWindow.LiveSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await Until(() => !videoWindow.SetupCardVisible);
-                            Assert(videoWindow.PrepareEnabled && videoWindow.PlayEnabled && videoHost.Calls.Count == 6, "Installed hides the live card and enables Prepare/Play");
+                            Assert(videoWindow.PrepareEnabled && videoWindow.PlayEnabled && videoHost.Calls.Count == 5, "Installed hides the live card and enables Prepare/Play");
                         }
                         finally { await videoWindow.ShutdownAsync(); }
 

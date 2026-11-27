@@ -23,9 +23,9 @@ if (-not (Test-Path -LiteralPath $captionPython)) {
     & $captionUv venv --python 3.11.18 (Join-Path $captionRuntime 'venv')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create local environment.' }
 }
-& $captionUv pip install --python $captionPython 'torch==2.6.0+cpu' --index-url https://download.pytorch.org/whl/cpu
-if ($LASTEXITCODE -ne 0) { throw 'Cannot install CPU PyTorch.' }
-& $captionUv pip install --python $captionPython -r (Join-Path $captionRoot 'local\requirements.txt')
+$captionIndex = @('--index-url', 'https://download.pytorch.org/whl/cpu', '--extra-index-url', 'https://pypi.org/simple', '--index-strategy', 'unsafe-best-match')
+# Every wheel is pinned by version and sha256 (uv pip compile --generate-hashes).
+& $captionUv pip install --python $captionPython --require-hashes -r (Join-Path $captionRoot 'local\requirements.lock') @captionIndex
 if ($LASTEXITCODE -ne 0) { throw 'Cannot install local inference dependencies.' }
 if (-not $RuntimeOnly) {
     Write-Output 'Downloading public models (~2.7 GB). NLLB: CC-BY-NC-4.0, personal/research use.'

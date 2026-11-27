@@ -19,7 +19,7 @@
     <Resource Include="Fonts/*.ttf" />
     <None Include="Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- App-shipped python scripts, resolved as LocalModels.Scripts. -->
-    <None Include="..\local\*.py;..\local\*requirements.txt" Link="local\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\local\*.py;..\local\*requirements.txt;..\local\*.lock" Link="local\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.53.0" />
     <PackageReference Include="NAudio" Version="3.3.0" />

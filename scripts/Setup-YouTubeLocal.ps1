@@ -17,9 +17,9 @@ if (!(Test-Path -LiteralPath $python)) {
     & $uv venv --python $basePython (Join-Path $runtime 'youtube')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create the YouTube runtime.' }
 }
-& $uv pip install --python $python 'torch==2.6.0+cpu' --index-url https://download.pytorch.org/whl/cpu
-if ($LASTEXITCODE -ne 0) { throw 'Cannot install CPU PyTorch.' }
-& $uv pip install --python $python -r (Join-Path $root 'local/youtube_requirements.txt')
+# Every wheel is pinned by version and sha256 (uv pip compile --generate-hashes).
+& $uv pip install --python $python --require-hashes -r (Join-Path $root 'local/youtube_requirements.lock') `
+    --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
 if ($LASTEXITCODE -ne 0) { throw 'Cannot install YouTube inference dependencies.' }
 & $python (Join-Path $root 'local/download_youtube_models.py')
 if ($LASTEXITCODE -ne 0) { throw 'YouTube model download failed. Run setup again to resume.' }
