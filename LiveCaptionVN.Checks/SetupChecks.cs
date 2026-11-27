@@ -68,18 +68,16 @@ internal static class SetupChecks
             new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult();
             string rt = Path.Combine(yt.Root, ".local-runtime").Replace('\\', '/');
             string py = rt + "/venv/Scripts/python.exe", ypy = rt + "/youtube/Scripts/python.exe";
-            string torch = "--index-url https://download.pytorch.org/whl/cpu";
+            string idx = "--index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match";
             string scripts = yt.Scripts.Replace('\\', '/');
             var expected = new[]
             {
                 "download https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip",
                 "uv.exe python install 3.11.18 --no-bin --no-registry",
                 $"uv.exe venv --python 3.11.18 {rt}/venv",
-                $"uv.exe pip install --python {py} torch==2.6.0+cpu {torch}",
-                $"uv.exe pip install --python {py} -r {scripts}/requirements.txt",
+                $"uv.exe pip install --python {py} --require-hashes -r {scripts}/requirements.lock {idx}",
                 $"uv.exe venv --python {py} {rt}/youtube",
-                $"uv.exe pip install --python {ypy} torch==2.6.0+cpu {torch}",
-                $"uv.exe pip install --python {ypy} -r {scripts}/youtube_requirements.txt",
+                $"uv.exe pip install --python {ypy} --require-hashes -r {scripts}/youtube_requirements.lock {idx}",
                 $"python.exe {scripts}/download_youtube_models.py",
             };
             check(host.Calls.SequenceEqual(expected), "YouTube pack runs uv, python, venvs, pip installs and model download in order");
@@ -89,6 +87,17 @@ internal static class SetupChecks
             check(env["UV_PYTHON_INSTALL_DIR"] == Path.Combine(yt.Root, ".local-runtime", "python") && env["UV_CACHE_DIR"] == Path.Combine(yt.Root, ".local-runtime", "cache") &&
                   env["PYTHONUTF8"] == "1" && env["HF_HUB_DISABLE_TELEMETRY"] == "1" && env["HF_HUB_DISABLE_XET"] == "1" &&
                   env["HF_HUB_DOWNLOAD_TIMEOUT"] == "120" && env["LIVECAPTIONVN_DATA"] == yt.Root, "Child processes get the uv/HF/data-root environment");
+            var scrubbed = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["SPEECH_KEY"] = "secret", ["speech_region"] = "x", ["GOOGLE_APPLICATION_CREDENTIALS"] = "c.json",
+                ["HF_TOKEN"] = "t", ["GITHUB_TOKEN"] = "g", ["PATH"] = "keep",
+            };
+            ChildProcess.RemoveSecrets(scrubbed);
+            check(scrubbed.Count == 1 && scrubbed.ContainsKey("PATH"), "Child processes never inherit cloud keys or tokens (any letter case)");
+            var bridgeToken = new BrowserBridge();
+            check(bridgeToken.TokenMatches(bridgeToken.Token) && !bridgeToken.TokenMatches(null) && !bridgeToken.TokenMatches("")
+                  && !bridgeToken.TokenMatches(bridgeToken.Token[..^1]) && !bridgeToken.TokenMatches(bridgeToken.Token.ToLowerInvariant() + "0"),
+                "Pairing code check accepts only the exact code");
             check(File.Exists(Path.Combine(yt.Root, "setup.log")) && File.ReadAllText(Path.Combine(yt.Root, "setup.log")).Contains("download_youtube_models.py"), "setup.log is written under the data root");
             check(steps.Count > 0 && steps[^1].Fraction == 1.0 && steps.Zip(steps.Skip(1), (a, b) => b.Fraction >= a.Fraction).All(x => x) &&
                   steps.All(s => s.Fraction is >= 0 and <= 1) && steps.All(s => !string.IsNullOrWhiteSpace(s.Step)), "Progress is non-decreasing and ends at exactly 1");
@@ -111,7 +120,7 @@ internal static class SetupChecks
 
             var liveHost = new FakeHost();
             new SetupService(Fresh("live"), liveHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult();
-            check(liveHost.Calls.Count == 6 && liveHost.Calls[^1].EndsWith("download_models.py") && !liveHost.Calls.Any(c => c.Contains("youtube")), "Live pack: uv, python, venv, torch, requirements, models");
+            check(liveHost.Calls.Count == 5 && liveHost.Calls[^1].EndsWith("download_models.py") && !liveHost.Calls.Any(c => c.Contains("youtube")), "Live pack: uv, python, venv, hash-locked requirements, models");
 
             var bad = Fresh("bad");
             var badHost = new FakeHost();
@@ -122,7 +131,7 @@ internal static class SetupChecks
                   !File.Exists(Path.Combine(bad.Root, ".local-runtime", "uv", "uv.exe")) && badHost.Calls.Count == 1, "Wrong uv checksum throws, deletes the zip and does not extract");
 
             var fail = Fresh("fail");
-            var failHost = new FakeHost { FailContaining = "requirements.txt" };
+            var failHost = new FakeHost { FailContaining = "requirements.lock" };
             string? failMessage = null;
             try { new SetupService(fail, failHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult(); }
             catch (UserMessageException ex) { failMessage = ex.Message; }
@@ -144,7 +153,7 @@ internal static class SetupChecks
             check(busyMessage == "Đang cài một gói khác, hãy chờ xong rồi thử lại." && otherHost.Calls.Count == 0 && firstFinished,
                 "A second install while one is running is refused in Vietnamese and runs nothing");
             new SetupService(Fresh("other"), otherHost) { UvSha256 = hash }.InstallAsync(SetupPack.Live, progress, default).GetAwaiter().GetResult();
-            check(otherHost.Calls.Count == 6, "The install lock is released once the first install ends");
+            check(otherHost.Calls.Count == 5, "The install lock is released once the first install ends");
         }
         finally { try { Directory.Delete(temp, true); } catch (IOException) { } }
     }

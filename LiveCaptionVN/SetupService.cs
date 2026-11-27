@@ -23,8 +23,8 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
 {
     const string UvUrl = "https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip";
     const string PythonVersion = "3.11.18";
-    const string TorchSpec = "torch==2.6.0+cpu";
     const string TorchIndex = "https://download.pytorch.org/whl/cpu";
+    const string PyPiIndex = "https://pypi.org/simple";
 
     readonly ISetupHost host = host ?? new SystemSetupHost();
     CancellationToken token;
@@ -138,14 +138,12 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
             new("uv", "Tải công cụ cài đặt uv", 3, DownloadUv, () => File.Exists(Uv)),
             new("python", "Cài Python cục bộ", 7, _ => Exec("Cài Python cục bộ", Uv, ["python", "install", PythonVersion, "--no-bin", "--no-registry"])),
             new("venv", "Tạo môi trường Python", 2, _ => Exec("Tạo môi trường Python", Uv, ["venv", "--python", PythonVersion, baseVenv]), () => File.Exists(BasePython)),
-            new("base-torch", "Cài PyTorch (CPU)", 20, _ => Exec("Cài PyTorch (CPU)", Uv, PipTorch(BasePython))),
-            new("base-requirements", "Cài thư viện suy luận", 10, _ => Exec("Cài thư viện suy luận", Uv, PipRequirements(BasePython, "requirements.txt"))),
+            new("base-requirements", "Cài PyTorch và thư viện suy luận", 30, _ => Exec("Cài PyTorch và thư viện suy luận", Uv, PipLocked(BasePython, "requirements.lock"))),
         };
         if (pack == SetupPack.YouTube)
         {
             list.Add(new("youtube-venv", "Tạo môi trường YouTube", 2, _ => Exec("Tạo môi trường YouTube", Uv, ["venv", "--python", BasePython, Path.Combine(Runtime, "youtube")]), () => File.Exists(YouTubePython)));
-            list.Add(new("youtube-torch", "Cài PyTorch (CPU) cho YouTube", 20, _ => Exec("Cài PyTorch (CPU) cho YouTube", Uv, PipTorch(YouTubePython))));
-            list.Add(new("youtube-requirements", "Cài thư viện YouTube", 10, _ => Exec("Cài thư viện YouTube", Uv, PipRequirements(YouTubePython, "youtube_requirements.txt"))));
+            list.Add(new("youtube-requirements", "Cài PyTorch và thư viện YouTube", 30, _ => Exec("Cài PyTorch và thư viện YouTube", Uv, PipLocked(YouTubePython, "youtube_requirements.lock"))));
             list.Add(new("youtube-models", "Tải model YouTube", 40, _ => Exec("Tải model YouTube", YouTubePython, [Path.Combine(models.Scripts, "download_youtube_models.py")])));
         }
         else
@@ -153,8 +151,11 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         return list;
     }
 
-    static string[] PipTorch(string python) => ["pip", "install", "--python", python, TorchSpec, "--index-url", TorchIndex];
-    string[] PipRequirements(string python, string file) => ["pip", "install", "--python", python, "-r", Path.Combine(models.Scripts, file)];
+    // Every wheel (torch included) is pinned by version AND sha256 in the .lock files
+    // (generated with `uv pip compile --generate-hashes`); a tampered package fails the install.
+    string[] PipLocked(string python, string lockFile) => ["pip", "install", "--python", python, "--require-hashes",
+        "-r", Path.Combine(models.Scripts, lockFile), "--index-url", TorchIndex, "--extra-index-url", PyPiIndex,
+        "--index-strategy", "unsafe-best-match"];
 
     async Task DownloadUv(Action<double> report)
     {
@@ -226,6 +227,7 @@ public sealed class SystemSetupHost : ISetupHost
         };
         foreach (string arg in args) info.ArgumentList.Add(arg);
         foreach (var (key, value) in env) info.Environment[key] = value;
+        ChildProcess.RemoveSecrets(info.Environment);
         using var process = new Process { StartInfo = info };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) line(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) line(e.Data); };

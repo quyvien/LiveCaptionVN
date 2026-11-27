@@ -62,7 +62,7 @@ public sealed class BrowserBridge : IAsyncDisposable
         foreach (string line in lines.Skip(1).Where(x => x.Contains(':')))
         { int colon = line.IndexOf(':'); headers[line[..colon]] = line[(colon + 1)..].Trim(); }
         int status = 403;
-        if (lines[0] == "POST /state HTTP/1.1" && headers.GetValueOrDefault("X-LiveCaption-Token") == Token
+        if (lines[0] == "POST /state HTTP/1.1" && TokenMatches(headers.GetValueOrDefault("X-LiveCaption-Token"))
             && int.TryParse(headers.GetValueOrDefault("Content-Length"), out int length) && length is > 0 and <= 2_000_000)
         {
             var body = new byte[length];
@@ -79,6 +79,9 @@ public sealed class BrowserBridge : IAsyncDisposable
         byte[] response = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Result\r\nContent-Length: 2\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{{}}");
         await stream.WriteAsync(response, token).ConfigureAwait(false);
     }
+    // Constant-time comparison: response timing reveals nothing about the pairing code.
+    internal bool TokenMatches(string? candidate) => candidate is not null &&
+        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate), Encoding.ASCII.GetBytes(Token));
     public static bool IsValid(BrowserSnapshot state)
     {
         if (state.Started || state.Stopped)
