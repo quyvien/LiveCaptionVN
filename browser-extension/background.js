@@ -11,13 +11,10 @@ function serialize(action) {
   relay = result.catch(() => {});
   return result;
 }
-const youtube = url => /^https:\/\/(www|m)\.youtube\.com\//.test(url || '');
-function videoPage(url) {
-  if (!youtube(url)) return false;
-  const page = new URL(url);
-  return page.pathname === '/watch' && page.searchParams.has('v') ||
-    /^\/shorts\/[\w-]+/.test(page.pathname);
-}
+importScripts('sites.js');
+// Any page of a supported site may send state (single-page apps change video without reloading).
+const supportedSite = url => !!LiveCaptionSites.site(url || '');
+const videoPage = url => !!LiveCaptionSites.find(url || '');
 async function disconnect(connection) {
   if (!connection) return;
   if (connection.mutedBySession) {
@@ -38,7 +35,7 @@ async function muteTab(connection) {
     await chrome.storage.session.set({ connection });
   }
   const muted = await chrome.tabs.update(connection.tabId, { muted: true });
-  if (!muted.mutedInfo?.muted) throw new Error('Không xác nhận được tab YouTube đã tắt tiếng.');
+  if (!muted.mutedInfo?.muted) throw new Error('Không xác nhận được tab video đã tắt tiếng.');
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   void serialize(async () => {
@@ -48,7 +45,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (message.type !== 'configure') return { ok: false };
       if (!/^[A-F0-9]{48}$/.test(message.token || '')) throw new Error('Mã ghép nối không hợp lệ.');
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id || !videoPage(tab.url)) throw new Error('Mở tiện ích tại video YouTube.');
+      if (!tab?.id || !videoPage(tab.url)) throw new Error('Mở tiện ích tại trang đang phát video YouTube, Netflix, Udemy hoặc Coursera.');
       await disconnect(connection);
       const current = await chrome.tabs.get(tab.id);
       const next = { tabId: tab.id, token: message.token, session: crypto.randomUUID(),
@@ -62,11 +59,11 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       }
       catch {
         await disconnect(next);
-        throw new Error('Không bắt đầu được phiên. Tải lại tab YouTube rồi bấm Dịch video này.');
+        throw new Error('Không bắt đầu được phiên. Tải lại tab video (F5) rồi bấm Dịch video này.');
       }
       return { ok: true, muted: true };
     }
-    if (!connection || sender.tab?.id !== connection.tabId || sender.frameId !== 0 || !youtube(sender.url))
+    if (!connection || sender.tab?.id !== connection.tabId || sender.frameId !== 0 || !supportedSite(sender.url))
       return { ok: false };
     if (message.type === 'ready') {
       await chrome.tabs.sendMessage(connection.tabId, { type: 'watch', session: connection.session });

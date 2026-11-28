@@ -73,7 +73,7 @@ public sealed class LocalWorker : IAsyncDisposable
         string? ready = await process.StandardOutput.ReadLineAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(120), token).ConfigureAwait(false);
         using var result = JsonDocument.Parse(ready ?? "{}");
         if (!result.RootElement.TryGetProperty("ready", out var ok) || !ok.GetBoolean())
-            throw new UserMessageException($"Không nạp được {modelName}. Mở trang {(youtubeRuntime ? "YouTube" : "Nghe trực tiếp (hoặc Video & SRT)")} và bấm “Tải và cài đặt” hoặc “Thử lại”.");
+            throw new UserMessageException($"Không nạp được {modelName}. Mở trang {(youtubeRuntime ? "YouTube & web" : "Nghe trực tiếp (hoặc Video & SRT)")} và bấm “Tải và cài đặt” hoặc “Thử lại”.");
     }
     public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null)
     {

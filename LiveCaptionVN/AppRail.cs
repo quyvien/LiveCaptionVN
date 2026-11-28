@@ -38,7 +38,7 @@ public sealed class AppRail : Border
         AutomationLabel(nav, "Chế độ");
         foreach (var (mode, title, sub) in new[]
         {
-            (RailMode.YouTube, "YouTube", "Qua tiện ích Chrome / Edge"),
+            (RailMode.YouTube, "YouTube & web", "YouTube, Netflix, Udemy, Coursera"),
             (RailMode.Live, "Nghe trực tiếp", "Mọi âm thanh trên máy"),
             (RailMode.Video, "Video & SRT", "Tệp video trong máy")
         })

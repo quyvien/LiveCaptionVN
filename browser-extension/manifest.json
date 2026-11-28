@@ -1,15 +1,19 @@
 {
   "manifest_version": 3,
-  "name": "LiveCaptionVN • Đồng bộ YouTube",
-  "version": "0.5.0",
-  "description": "Gửi phụ đề tiếng Anh mà trình phát YouTube đã tải và vị trí phát tới LiveCaptionVN trên máy.",
+  "name": "LiveCaptionVN • Đồng bộ video",
+  "version": "0.6.0",
+  "description": "Gửi phụ đề tiếng Anh mà trình phát YouTube, Netflix, Udemy hoặc Coursera đã tải, cùng vị trí phát, tới LiveCaptionVN trên máy.",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
     "http://127.0.0.1:18765/*",
     "https://www.youtube.com/*",
-    "https://m.youtube.com/*"
+    "https://m.youtube.com/*",
+    "https://www.netflix.com/*",
+    "https://www.udemy.com/*",
+    "https://*.udemy.com/*",
+    "https://www.coursera.org/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -18,9 +22,14 @@
     {
       "matches": [
         "https://www.youtube.com/*",
-        "https://m.youtube.com/*"
+        "https://m.youtube.com/*",
+        "https://www.netflix.com/*",
+        "https://www.udemy.com/*",
+        "https://*.udemy.com/*",
+        "https://www.coursera.org/*"
       ],
       "js": [
+        "sites.js",
         "content.js"
       ]
     },
@@ -41,6 +50,20 @@
       ],
       "js": [
         "caption-track.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.udemy.com/*",
+        "https://*.udemy.com/*",
+        "https://www.coursera.org/*"
+      ],
+      "js": [
+        "sites.js",
+        "site-captions.js"
       ],
       "world": "MAIN",
       "run_at": "document_start"
