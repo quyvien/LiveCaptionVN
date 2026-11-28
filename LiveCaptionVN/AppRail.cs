@@ -30,7 +30,13 @@ public sealed class AppRail : Border
         var brandText = new StackPanel();
         brandText.Children.Add(new TextBlock { Text = "LiveCaptionVN", FontFamily = Theme.Font("CaptionFont"), FontSize = 19, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White });
         brandText.Children.Add(new TextBlock { Text = "Lồng tiếng Việt ngay trên máy", FontFamily = Theme.Font("UiFont"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0), Foreground = Theme.Brush("RailMuted") });
-        brand.Child = brandText;
+        var brandRow = new DockPanel();
+        var mark = Theme.LogoMark(44);
+        mark.Margin = new Thickness(-6, -2, 6, 0); mark.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(mark, Dock.Left);
+        brandRow.Children.Add(mark);
+        brandRow.Children.Add(brandText);
+        brand.Child = brandRow;
         DockPanel.SetDock(brand, Dock.Top);
         root.Children.Add(brand);
 
@@ -38,7 +44,7 @@ public sealed class AppRail : Border
         AutomationLabel(nav, "Chế độ");
         foreach (var (mode, title, sub) in new[]
         {
-            (RailMode.YouTube, "YouTube", "Qua tiện ích Chrome / Edge"),
+            (RailMode.YouTube, "YouTube & web", "YouTube, Netflix, Udemy, Coursera"),
             (RailMode.Live, "Nghe trực tiếp", "Mọi âm thanh trên máy"),
             (RailMode.Video, "Video & SRT", "Tệp video trong máy")
         })

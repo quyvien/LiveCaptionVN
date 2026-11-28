@@ -18,7 +18,7 @@ public sealed class CaptionOverlay : Window
         ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
         Resources.MergedDictionaries.Add(Theme.Resources);
-        Title = "Phụ đề nổi • LiveCaptionVN"; Width = 760; MinWidth = 380; MinHeight = 150; MaxHeight = 520; Topmost = true;
+        Title = "Phụ đề nổi • LiveCaptionVN"; Icon = Theme.AppIcon; Width = 760; MinWidth = 380; MinHeight = 150; MaxHeight = 520; Topmost = true;
         SizeToContent = SizeToContent.Height; // The whole sentence shows; the window grows instead of clipping.
         Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1A, 0x19));
         english.FontFamily = vietnamese.FontFamily = state.FontFamily = Theme.Font("CaptionFont");

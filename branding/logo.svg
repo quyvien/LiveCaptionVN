@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>LiveCaptionVN</title>
+  <rect width="128" height="128" rx="28" fill="#6B1E24"/>
+  <path d="M24 34h80a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H56l-16 14V90H24a8 8 0 0 1-8-8V42a8 8 0 0 1 8-8z" fill="#F6F6F3"/>
+  <g fill="#6B1E24">
+    <rect x="38" y="56" width="8" height="16" rx="4"/>
+    <rect x="52" y="48" width="8" height="32" rx="4"/>
+    <rect x="66" y="52" width="8" height="24" rx="4"/>
+    <rect x="80" y="58" width="8" height="12" rx="4"/>
+  </g>
+</svg>

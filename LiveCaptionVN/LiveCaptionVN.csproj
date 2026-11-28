@@ -10,6 +10,8 @@
     <StartupObject>LiveCaptionVN.Program</StartupObject>
     <Version>0.1.0</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- Logo: branding/logo.svg, rebuilt with node branding/build-icons.mjs -->
+    <ApplicationIcon>LiveCaptionVN.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,6 +19,7 @@
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />
     <Resource Include="Fonts/*.ttf" />
+    <Resource Include="LiveCaptionVN.ico" />
     <None Include="Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- App-shipped python scripts, resolved as LocalModels.Scripts. -->
     <None Include="..\local\*.py;..\local\*requirements.txt;..\local\*.lock" Link="local\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

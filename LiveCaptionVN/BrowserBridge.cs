@@ -108,3 +108,14 @@ public sealed class BrowserBridge : IAsyncDisposable
         cancellation.Dispose();
     }
 }
+// The extension prefixes video ids from sites other than YouTube (netflix-…, udemy-…, coursera-…).
+public static class BrowserSites
+{
+    public static string Name(string? videoId) => videoId switch
+    {
+        string id when id.StartsWith("netflix-", StringComparison.Ordinal) => "Netflix",
+        string id when id.StartsWith("udemy-", StringComparison.Ordinal) => "Udemy",
+        string id when id.StartsWith("coursera-", StringComparison.Ordinal) => "Coursera",
+        _ => "YouTube"
+    };
+}

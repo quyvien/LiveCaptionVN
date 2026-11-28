@@ -126,7 +126,7 @@ public sealed class VideoWindow : Window
         ThemeMode = ThemeMode.Light;
 #pragma warning restore WPF0001
         Resources.MergedDictionaries.Add(Theme.Resources);
-        Title = "LiveCaptionVN • YouTube và video"; Width = 1180; Height = 880; MinWidth = 900; MinHeight = 680;
+        Title = "LiveCaptionVN • YouTube và video"; Icon = Theme.AppIcon; Width = 1180; Height = 880; MinWidth = 900; MinHeight = 680;
         Background = Theme.Brush("Paper"); Foreground = Theme.Brush("Ink"); FontFamily = Theme.Font("UiFont"); FontSize = 14;
         var shell = new Grid();
         shell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -152,7 +152,7 @@ public sealed class VideoWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(youtubeVoice, "Giọng đọc");
         youtubeVoice.SelectionChanged += (_, _) => { selectedVoice = (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice; SyncVoice(); };
         speeds.Margin = new Thickness(0, 0, 14, 0);
-        speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên YouTube; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); SyncVoice(); };
+        speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên trình phát của trang; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); SyncVoice(); };
         read.Margin = new Thickness(0); read.VerticalAlignment = VerticalAlignment.Center;
         read.Visibility = Visibility.Collapsed; // State holder; the page bar shows it as a button.
         muteButton.Style = Theme.Style("ActionButton"); muteButton.Margin = new Thickness(0, 0, 8, 0);
@@ -183,9 +183,9 @@ public sealed class VideoWindow : Window
         pairing.Children.Add(new TextBlock { Text = "Ghép nối với Chrome hoặc Edge", FontFamily = Theme.Font("CaptionFont"), FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
         string[] steps =
         [
-            "Cài tiện ích LiveCaptionVN (thư mục browser-extension), rồi tải lại tab YouTube.",
+            "Cài tiện ích LiveCaptionVN, rồi tải lại tab video (YouTube, Netflix, Udemy hoặc Coursera).",
             "Chép mã bên dưới, mở tiện ích trên tab video, dán mã và bấm “Dịch video này”.",
-            "Bật phụ đề tiếng Anh (CC) trên YouTube. App sẽ dịch trước toàn bộ phụ đề của video."
+            "Bật phụ đề tiếng Anh (CC) trên trình phát. App sẽ dịch trước toàn bộ phụ đề của video."
         ];
         for (int i = 0; i < steps.Length; i++)
         {
@@ -387,7 +387,7 @@ public sealed class VideoWindow : Window
         if (bridge is null) ConnectBrowser();
         if (bridge is null) return; // ConnectBrowser explained why (port in use).
         Clipboard.SetText(bridge.Token);
-        status.Text = "Đã chép mã. Dán vào tiện ích LiveCaptionVN trên tab YouTube.";
+        status.Text = "Đã chép mã. Dán vào tiện ích LiveCaptionVN trên tab video.";
     }
 
     // Rail navigation inside this window; "Nghe trực tiếp" hands back to the main window.
@@ -410,8 +410,8 @@ public sealed class VideoWindow : Window
     {
         bool paired = browserMode && browserSession != Guid.Empty;
         rail.Active = browserMode ? RailMode.YouTube : RailMode.Video;
-        rail.SetState(RailMode.YouTube, paired ? "Đã ghép nối với trình duyệt" : browserMode ? "Chờ ghép nối" : "Qua tiện ích Chrome / Edge");
-        pageTitle.Text = browserMode ? "YouTube" : "Video & SRT";
+        rail.SetState(RailMode.YouTube, paired ? "Đã ghép nối với trình duyệt" : browserMode ? "Chờ ghép nối" : "YouTube, Netflix, Udemy, Coursera");
+        pageTitle.Text = browserMode ? "YouTube & web" : "Video & SRT";
         pairingPanel.Visibility = browserMode && !paired && !youtubePackMissing ? Visibility.Visible : Visibility.Collapsed;
         // Each page shows its own pack's card; a running install keeps going while the other page is shown.
         var card = browserMode ? (youtubePackMissing ? youtubeCard : null) : (livePackMissing ? liveCard : null);
@@ -564,7 +564,7 @@ public sealed class VideoWindow : Window
     internal void Pause() { ++playRequest; playing = false; media.Pause(); Tick(); }
     internal void SeekTo(double seconds)
     {
-        if (browserMode) { status.Text = "Tua trực tiếp trên YouTube."; return; }
+        if (browserMode) { status.Text = "Tua trực tiếp trên trình phát của trang."; return; }
         ++playRequest;
         media.Position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, seek.Maximum)); Tick(true);
     }
@@ -584,12 +584,12 @@ public sealed class VideoWindow : Window
             {
                 ResetBrowserCaptions();
                 browser = null;
-                status.Text = "Mất cập nhật từ tab YouTube. Kiểm tra tiện ích/tab.";
+                status.Text = "Mất cập nhật từ tab video. Kiểm tra tiện ích/tab.";
             }
             browserDub?.SetPlayback(isPlaying && !manualSrt && !trackMode, read.IsChecked == true);
         }
         if (!dragging && !browserMode) seek.Value = Math.Clamp(position, 0, seek.Maximum);
-        clock.Text = $"{position:0.00} giây • {speed:0.##}× • {(browserMode ? "đồng hồ YouTube" : "đồng hồ video cục bộ")}";
+        clock.Text = $"{position:0.00} giây • {speed:0.##}× • {(browserMode ? $"đồng hồ {BrowserSites.Name(browserId)}" : "đồng hồ video cục bộ")}";
         if (!browserMode || manualSrt || trackMode)
             engine?.Tick(position, isPlaying, speed, discontinuity || position < previousPosition - .25 || Math.Abs(position - previousPosition) > 1);
         UpdateWipe(position);
@@ -634,7 +634,7 @@ public sealed class VideoWindow : Window
         {
             EndBrowser();
             engine?.Tick(previousPosition, false, rate);
-            status.Text = "Đã ngắt phiên YouTube.";
+            status.Text = "Đã ngắt phiên trình duyệt.";
             return;
         }
         bool reconnected = browser is null;
@@ -643,7 +643,7 @@ public sealed class VideoWindow : Window
         if (snapshot.Generation < browserGeneration) return;
         bool reset = changed || snapshot.Generation != browserGeneration || snapshot.Seeking;
         browser = snapshot; lastBrowser.Restart();
-        if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video YouTube"; }
+        if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video " + BrowserSites.Name(browserId); }
         if (reset)
         {
             if (changed || snapshot.Generation != browserGeneration) lastLiveCue = 0;
@@ -654,9 +654,9 @@ public sealed class VideoWindow : Window
         if (!manualSrt && snapshot.Captions is { Length: > 0 } track) LoadTrack(track);
         if (manualSrt) return;
         if (reconnected && status.Text.StartsWith("Mất cập nhật", StringComparison.Ordinal)) status.Text = "";
-        sourceStatus.Text = "Video YouTube • " + (snapshot.CaptionStatus switch
+        sourceStatus.Text = $"Video {BrowserSites.Name(browserId)} • " + (snapshot.CaptionStatus switch
         {
-            "enable" => "Bật CC tiếng Anh trên YouTube",
+            "enable" => $"Bật phụ đề tiếng Anh trên {BrowserSites.Name(browserId)}",
             "unavailable" => "Video không có phụ đề tiếng Anh",
             "active" => "Đang nhận phụ đề",
             _ => "Đang chờ phụ đề"
@@ -664,7 +664,7 @@ public sealed class VideoWindow : Window
         if (trackMode)
         {
             // The whole track is known; on-screen captions would only duplicate it.
-            sourceStatus.Text = $"Video YouTube • Đã nhận toàn bộ phụ đề ({source.Count} câu)";
+            sourceStatus.Text = $"Video {BrowserSites.Name(browserId)} • Đã nhận toàn bộ phụ đề ({source.Count} câu)";
             return;
         }
         if (snapshot.Seeking || snapshot.LiveCaptions is null) return;
@@ -689,7 +689,7 @@ public sealed class VideoWindow : Window
         ResetBrowserCaptions();
         LoadSource(cues); trackMode = true;
         Diagnostics.Mark("youtube_track_loaded", detail: new { pieces = pieces.Length, cues = cues.Count });
-        status.Text = $"Đã nhận {cues.Count} câu phụ đề YouTube • đang dịch trước";
+        status.Text = $"Đã nhận {cues.Count} câu phụ đề {BrowserSites.Name(browserId)} • đang dịch trước";
         _ = PrepareSafelyAsync();
     }
     private void PrepareBrowser()

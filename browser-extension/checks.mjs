@@ -24,7 +24,8 @@ const context = vm.createContext({ URL, location, performance: { now: () => now 
   },
   chrome: { runtime: { onMessage: { addListener: callback => { watch = callback; } },
     sendMessage: async message => { if (message.state) sent.push(message.state); return { ok: relayOk }; } } } });
-vm.runInContext(await readFile(new URL('./content.js', import.meta.url), 'utf8'), context);
+const sitesSource = await readFile(new URL('./sites.js', import.meta.url), 'utf8');
+vm.runInContext(sitesSource + await readFile(new URL('./content.js', import.meta.url), 'utf8'), context);
 await timer(); assert.equal(sent.length, 0);
 watch({ type: 'watch', session: 'test' }); await new Promise(setImmediate);
 assert.equal(sent.at(-1).captionStatus, 'enable');
@@ -198,7 +199,7 @@ const chrome = {
   runtime: { id: 'test', getURL: path => 'chrome-extension://test/' + path, onMessage: { addListener: cb => { listener = cb; } } },
   storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } } }
 };
-const background = vm.createContext({ chrome, URL, AbortSignal, crypto: webcrypto, fetch: async (url, options) => {
+const background = vm.createContext({ chrome, URL, AbortSignal, crypto: webcrypto, importScripts: () => vm.runInContext(sitesSource, background), fetch: async (url, options) => {
   fetched.push({ url, options });
   const status = JSON.parse(options.body).stopped ? 200 : httpStatus;
   return { ok: status === 200, status };
@@ -236,3 +237,158 @@ assert.equal(mutedInfo.muted, false);
 assert.equal(connection, undefined);
 console.log('PASS extension: mute only the paired tab, preserve existing mute, restore on desktop Stop');
 console.log('PASS extension: one-click start, paired tab only, stop on tab close');
+
+// --- Netflix, Udemy, Coursera ---
+const sites = vm.createContext({ URL });
+vm.runInContext(sitesSource + ';globalThis.S = LiveCaptionSites;', sites);
+const S = sites.S;
+assert.equal(S.find('https://www.netflix.com/watch/81234567?trackId=1').id, 'netflix-81234567');
+assert.equal(S.find('https://www.netflix.com/browse'), null);
+assert.equal(S.find('https://acme.udemy.com/course/react/learn/lecture/1234567#overview').id, 'udemy-1234567');
+assert.equal(S.find('https://www.coursera.org/learn/ml/lecture/AbC12/intro').id, 'coursera-AbC12');
+assert.equal(S.find('https://www.youtube.com/watch?v=video123').id, 'video123');
+assert.equal(S.find('https://evil.example/watch/81234567'), null);
+assert.equal(S.looksEnglish(['Hôm nay chúng ta sẽ học về mạng nơ-ron và cách nó hoạt động trong thực tế nhé.']), false);
+assert.equal(S.looksEnglish(['Hoy vamos a aprender cómo funciona una red neuronal en la práctica diaria.']), false);
+assert.equal(S.looksEnglish(['Today we are going to learn how a neural network works and what it can do for you.']), true);
+assert.equal(S.looksEnglish(['Hello there']), null);
+assert.equal(S.tidy('- What money?\n- Don’t “pretend”.'), "What money? Don't \"pretend\".");
+assert.equal(S.tidy('It costs -5 dollars - or more.'), 'It costs -5 dollars - or more.');
+
+const siteCaptionsSource = await readFile(new URL('./site-captions.js', import.meta.url), 'utf8');
+function pageScript(href) {
+  class Xhr {
+    constructor() { this.listeners = {}; }
+    open(method, url) { this.method = method; this.url = url; }
+    send() {}
+    addEventListener(type, callback) { this.listeners[type] = callback; }
+    getResponseHeader() { return this.type; }
+    respond(body, type = 'text/xml', responseType = '') {
+      this.status = 200; this.type = type; this.responseType = responseType;
+      if (responseType === 'arraybuffer') this.response = new TextEncoder().encode(body).buffer; else this.responseText = body;
+      this.listeners.load?.();
+    }
+  }
+  const node = { dataset: {}, textContent: '' };
+  let reply;
+  const ctx = vm.createContext({ URL, location: { href }, Date, JSON, Number, String, Math, Array, TextDecoder, XMLHttpRequest: Xhr,
+    document: { head: { append() {} }, createElement: () => node },
+    window: { fetch: async () => reply } });
+  vm.runInContext('var window = globalThis.window;' + sitesSource + siteCaptionsSource, ctx);
+  const get = url => { const request = new ctx.XMLHttpRequest(); request.open('GET', url); request.send(); return request; };
+  return { node, get,
+    fetch: async (body, type) => {
+      reply = { ok: true, headers: { get: name => name === 'content-type' ? type : String(body.length) },
+        clone: () => ({ arrayBuffer: async () => new TextEncoder().encode(body).buffer }) };
+      await ctx.window.fetch('https://cdn.example/captions');
+      for (let i = 0; i < 4; i++) await new Promise(setImmediate);
+    } };
+}
+const ttml = `<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000" xml:lang="en">
+<body><div>
+<p begin="20000000t" end="45000000t" region="r1">- Where are you going?<br/>- Home &amp; away.</p>
+<p begin="60000000t" end="80000000t"><span style="s1">I think you know</span> exactly what I mean.</p>
+<p begin="80000000t" end="90000000t">- What money?<br/>- Don’t pretend you don&rsquo;t know.</p>
+<p begin="0:00:09.500" end="0:00:11.000">We should talk about it now.</p>
+</div></body></tt>`;
+const netflix = pageScript('https://www.netflix.com/watch/81234567');
+netflix.get('https://ipv4.nflxvideo.net/range/0-1000').respond('\u0000\u0001binary', 'application/octet-stream', 'arraybuffer');
+assert.equal(netflix.node.dataset.revision, undefined);
+netflix.get('https://ipv4.nflxvideo.net/?o=2').respond(ttml.replace('xml:lang="en"', 'xml:lang="es"'), 'application/octet-stream', 'arraybuffer');
+assert.equal(netflix.node.dataset.revision, undefined);
+netflix.get('https://ipv4.nflxvideo.net/?o=3').respond(ttml, 'application/octet-stream', 'arraybuffer');
+const netflixTrack = JSON.parse(netflix.node.textContent);
+assert.equal(netflixTrack.id, 'netflix-81234567');
+assert.deepEqual(netflixTrack.pieces, [[2000, 3563, 'Where are you going?'], [3563, 4500, 'Home & away.'],
+  [6000, 8000, 'I think you know exactly what I mean.'], [8000, 8275, 'What money?'], [8275, 9000, "Don't pretend you don't know."],
+  [9500, 11000, 'We should talk about it now.']]);
+netflix.get('https://ipv4.nflxvideo.net/?o=4').respond(ttml.replace('We should talk', 'Next episode talk'));
+assert.equal(JSON.parse(netflix.node.textContent).pieces.at(-1)[2], 'We should talk about it now.');
+console.log('PASS extension: Netflix TTML read from the player download (ticks, <br>, entities), media and non-English tracks ignored, first track kept');
+
+const udemy = pageScript('https://www.udemy.com/course/react/learn/lecture/1234567');
+const vtt = english => `WEBVTT
+
+1
+00:00:01.000 --> 00:00:03.500 align:start
+${english ? 'Welcome to the course, and thank you for joining.' : 'Chào mừng bạn đến với khóa học và cảm ơn bạn.'}
+
+00:00:03.500 --> 00:00:06.000
+${english ? 'In this lecture we will set up <b>the</b> project.' : 'Trong bài này chúng ta sẽ cài đặt dự án nhé.'}
+
+01:00:06.250 --> 01:00:08.000
+${english ? 'Let us get started with it.' : 'Bắt đầu thôi nào các bạn ơi.'}
+`;
+await udemy.fetch(vtt(false), 'text/vtt');
+assert.equal(udemy.node.dataset.revision, undefined);
+await udemy.fetch(vtt(true), 'text/vtt');
+assert.deepEqual(JSON.parse(udemy.node.textContent).pieces, [[1000, 3500, 'Welcome to the course, and thank you for joining.'],
+  [3500, 6000, 'In this lecture we will set up the project.'], [3606250, 3608000, 'Let us get started with it.']]);
+assert.equal(JSON.parse(udemy.node.textContent).id, 'udemy-1234567');
+console.log('PASS extension: Udemy WebVTT read from fetch, Vietnamese track rejected by the English check');
+
+// Content script on Coursera (<track> cues) and Netflix (on-screen rows).
+const contentSource = await readFile(new URL('./content.js', import.meta.url), 'utf8');
+function siteContent(href, rowSelector) {
+  const states = [];
+  const page = { video: { currentTime: 5, playbackRate: 1, readyState: 4, duration: 600, textTracks: [] }, rows: [], cues: null };
+  let tick, start;
+  const ctx = vm.createContext({ URL, location: { href }, performance: { now: () => 0 }, getComputedStyle: () => ({ visibility: 'visible' }),
+    setInterval: callback => { tick = callback; },
+    document: { addEventListener() {}, querySelector: () => null,
+      querySelectorAll: selector => selector === 'video' ? [page.video] : selector === rowSelector ? page.rows : [],
+      getElementById: id => id === 'livecaptionvn-caption-cues' ? page.cues : null },
+    chrome: { runtime: { onMessage: { addListener: callback => { start = callback; } },
+      sendMessage: async message => { if (message.state) states.push(message.state); return { ok: true }; } } } });
+  vm.runInContext(sitesSource + contentSource, ctx);
+  start({ type: 'watch', session: 's' });
+  return { page, states, tick: async () => { await new Promise(setImmediate); await tick(); } };
+}
+const coursera = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+const courseraCues = [{ startTime: 1, endTime: 3, text: 'Welcome back.' }, { startTime: 3, endTime: 6, text: 'Today we cover gradient descent.' }];
+coursera.page.video.textTracks = [{ language: 'en', label: 'English', mode: 'disabled', cues: courseraCues, activeCues: [] }];
+await coursera.tick();
+assert.equal(coursera.states.at(-1).captions, undefined);
+assert.equal(coursera.states.at(-1).captionStatus, 'enable');
+coursera.page.video.textTracks[0].mode = 'showing';
+await coursera.tick();
+assert.equal(coursera.states.at(-1).videoId, 'coursera-AbC12');
+assert.deepEqual(JSON.parse(JSON.stringify(coursera.states.at(-1).captions)), [{ start: 1, end: 3, text: 'Welcome back.' },
+  { start: 3, end: 6, text: 'Today we cover gradient descent.' }]);
+await coursera.tick();
+assert.equal(coursera.states.at(-1).captions, undefined);
+console.log('PASS extension: Coursera <track> cues sent as the full track once captions are on');
+
+const row = text => ({ innerText: text, getClientRects: () => [1], querySelectorAll: () => [] });
+const netflixPage = siteContent('https://www.netflix.com/watch/81234567', '.player-timedtext-text-container');
+netflixPage.page.rows = [row('Tôi nghĩ là chúng ta nên về nhà ngay bây giờ thôi, trời sắp mưa rồi đó bạn à.')];
+await netflixPage.tick();
+assert.equal(netflixPage.states.at(-1).captionStatus, 'enable');
+for (let i = 0; i < 40; i++) {
+  netflixPage.page.rows = [row(`Line ${i} is what we have to do for you and the team.`)];
+  await netflixPage.tick();
+}
+assert.equal(netflixPage.states.at(-1).captionStatus, 'active');
+netflixPage.page.rows = [];
+await netflixPage.tick();
+assert.equal(netflixPage.states.at(-1).captionStatus, 'waiting');
+netflixPage.page.cues = { dataset: { revision: 'netflix-81234567:1' },
+  textContent: JSON.stringify({ id: 'netflix-81234567', pieces: [[2000, 4500, 'Where are you going?'], [900000, 901000, 'Too late.']] }) };
+await netflixPage.tick();
+assert.equal(netflixPage.states.at(-1).captions, undefined, 'a track longer than the video is another episode');
+netflixPage.page.cues = { dataset: { revision: 'netflix-81234567:2' },
+  textContent: JSON.stringify({ id: 'netflix-81234567', pieces: [[2000, 4500, 'Where are you going?']] }) };
+await netflixPage.tick();
+assert.deepEqual(JSON.parse(JSON.stringify(netflixPage.states.at(-1).captions)), [{ start: 2, end: 4.5, text: 'Where are you going?' }]);
+console.log('PASS extension: Netflix on-screen captions need English text, stay on between lines, reject a longer (other episode) track');
+
+httpStatus = 200; mutedInfo = { muted: false };
+chrome.tabs.query = async () => [{ id: 7, url: 'https://www.netflix.com/browse' }];
+assert.match((await send({ type: 'configure', token }, popup)).error, /Netflix/);
+chrome.tabs.query = async () => [{ id: 7, url: 'https://www.netflix.com/watch/81234567' }];
+assert.equal((await send({ type: 'configure', token }, popup)).ok, true);
+const netflixState = { type: 'state', session: connection.session, state: { position: 3 } };
+assert.equal((await send(netflixState, { tab: { id: 7 }, frameId: 0, url: 'https://www.netflix.com/watch/81234567' })).ok, true);
+assert.equal((await send(netflixState, { tab: { id: 7 }, frameId: 0, url: 'https://evil.example/watch/1' })).ok, false);
+console.log('PASS extension: pairing works on Netflix/Udemy/Coursera video pages only');

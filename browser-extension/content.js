@@ -4,19 +4,56 @@ const english = code => /^en(?:-|$)/i.test(code || '');
 let busy = false, session, previous, visible = [], exact = new Map(), staleLines = [];
 const finishedExact = new Set();
 let segment = 0, outbox = [], generation = Date.now();
-// Full track captured by caption-track.js; sent once per session and track revision.
+// Full track captured by caption-track.js (YouTube) or site-captions.js (other sites);
+// sent once per session and track revision.
 let sentTrack = '', trackCache = { revision: '', pieces: null }, trackFailures = 0;
-function fullTrack(videoId) {
+// A track longer than the video belongs to another video (for example a prefetched next episode).
+const fitsVideo = (pieces, video) => !Number.isFinite(video.duration) || video.duration <= 0 ||
+  pieces.at(-1)[0] / 1000 <= video.duration + 120;
+function fullTrack(videoId, video) {
   const node = document.getElementById('livecaptionvn-caption-cues');
   const revision = node?.dataset?.revision || '';
   if (!revision.startsWith(videoId + ':') || revision === sentTrack) return null;
   if (trackCache.revision !== revision) {
     let parsed;
     try { parsed = JSON.parse(node.textContent); } catch {}
-    trackCache = { revision, pieces: parsed?.id === videoId && Array.isArray(parsed.pieces) ? parsed.pieces : null };
+    const pieces = parsed?.id === videoId && Array.isArray(parsed.pieces) && parsed.pieces.length ? parsed.pieces : null;
+    trackCache = { revision, pieces: pieces && fitsVideo(pieces, video) ? pieces : null };
   }
   return trackCache.pieces ? trackCache : null;
 }
+// Sites that hand the browser a <track>: its cues are the whole caption file.
+function textTrackCaptions(videoId, track, video) {
+  const cues = Array.from(track?.cues || []);
+  if (!cues.length) return null;
+  const revision = `${videoId}:track:${cues.length}:${cues.at(-1).endTime}`;
+  if (revision === sentTrack) return null;
+  if (trackCache.revision !== revision) {
+    const pieces = [];
+    let chars = 0;
+    for (const cue of cues) {
+      const text = normalize(LiveCaptionSites.tidy(cue.getCueAsHTML?.().textContent || cue.text || '')).slice(0, 4000);
+      if (!text || !(cue.endTime > cue.startTime) || pieces.length >= 20000 || chars + text.length > 1_000_000) continue;
+      chars += text.length;
+      pieces.push([Math.round(cue.startTime * 1000), Math.round(cue.endTime * 1000), text]);
+    }
+    trackCache = { revision, pieces: pieces.length && fitsVideo(pieces, video) ? pieces : null };
+  }
+  return trackCache.pieces ? trackCache : null;
+}
+function pickVideo(site) {
+  if (site.name === 'youtube') return document.querySelector('video.html5-main-video') || document.querySelector('video');
+  // Other players may keep previews or ads beside the main video: take the largest one.
+  let best = null, area = -1;
+  for (const node of document.querySelectorAll('video')) {
+    const box = node.getBoundingClientRect?.();
+    const size = box ? box.width * box.height : 0;
+    if (size > area) { best = node; area = size; }
+  }
+  return best;
+}
+// Sites without a caption language: on-screen text must look English before it is translated.
+let shown = { id: '', texts: [], seen: false };
 let cluster = [], clusterSince = 0;
 const maxWait = 2400;
 const sentenceStability = 480;
@@ -96,13 +133,15 @@ function observeLines(rows, position, now, playing) {
 }
 async function sample() {
   if (!session || busy) return;
-  const url = new URL(location.href);
-  const videoId = url.searchParams.get('v') || /^\/shorts\/([\w-]+)/.exec(url.pathname)?.[1];
-  const video = document.querySelector('video.html5-main-video') || document.querySelector('video');
-  if (!video || !/^[\w-]{6,64}$/.test(videoId || '') || !Number.isFinite(video.currentTime)) return;
+  const page = LiveCaptionSites.find(location.href);
+  if (!page) return;
+  const { site, id: videoId } = page;
+  const youtube = site.name === 'youtube';
+  const video = pickVideo(site);
+  if (!video || !Number.isFinite(video.currentTime)) return;
   const requestSession = session;
   const position = video.currentTime;
-  const ad = !!document.querySelector('.ad-showing');
+  const ad = youtube && !!document.querySelector('.ad-showing');
   const paused = video.paused || video.ended || ad || video.readyState < 3;
   const now = performance.now();
   if (!previous || previous.id !== videoId || previous.video !== video || previous.ad !== ad ||
@@ -113,12 +152,14 @@ async function sample() {
   }
   previous = { id: videoId, video, position, ad, seeking: video.seeking, now };
   const tracks = Array.from(video.textTracks || []);
-  const track = tracks.find(track => track.mode === 'showing' && (english(track.language) || /english/i.test(track.label || '')));
-  const button = document.querySelector('.ytp-subtitles-button');
+  // Other players may keep the track hidden and draw the cues themselves.
+  const track = tracks.find(track => (track.mode === 'showing' || !youtube && track.mode === 'hidden') &&
+    (english(track.language) || /english/i.test(track.label || '')));
+  const button = youtube ? document.querySelector('.ytp-subtitles-button') : null;
   let metadata;
-  try { metadata = JSON.parse(document.getElementById('livecaptionvn-caption-track')?.textContent); } catch {}
+  if (youtube) try { metadata = JSON.parse(document.getElementById('livecaptionvn-caption-track')?.textContent); } catch {}
   if (metadata?.id !== videoId) metadata = null;
-  const selectors = ['.ytp-caption-window-container .caption-visual-line',
+  const selectors = site.rows || ['.ytp-caption-window-container .caption-visual-line',
     '.ytp-caption-window-container .caption-window', '.ytp-caption-window-container .ytp-caption-segment',
     '.ytp-caption-window-container'];
   let rows = [];
@@ -126,16 +167,30 @@ async function sample() {
     for (const selector of selectors) {
       rows = Array.from(document.querySelectorAll(selector))
         .filter(node => !video.ended && node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
-        .map(node => ({ node, parts: Array.from(node.querySelectorAll('.ytp-caption-segment')),
-          text: normalize(node.innerText || '') })).filter(row => row.text);
+        .map(node => ({ node, parts: youtube ? Array.from(node.querySelectorAll('.ytp-caption-segment')) : [],
+          text: normalize(youtube ? node.innerText || '' : LiveCaptionSites.tidy(node.innerText || '')) })).filter(row => row.text);
       if (rows.length) break;
     }
+  }
+  let notEnglish = false;
+  if (!youtube) {
+    if (shown.id !== videoId) shown = { id: videoId, texts: [], seen: false };
+    // A rolling window, so switching the player to English subtitles is picked up.
+    for (const row of rows) if (!shown.texts.includes(row.text)) shown.texts.push(row.text);
+    shown.texts.splice(0, Math.max(0, shown.texts.length - 40));
+    notEnglish = !track && LiveCaptionSites.looksEnglish(shown.texts) === false;
+    if (notEnglish) rows = [];
+    if (track || rows.length) shown.seen = true;
   }
   if (staleLines.length && rows.length === staleLines.length &&
       rows.every((row, i) => row.node === staleLines[i].node && row.text === staleLines[i].text))
     rows = [];
   else staleLines = [];
-  const enabled = !!track || button?.getAttribute('aria-pressed') === 'true' || (!button && rows.length > 0);
+  const fullCaptions = fullTrack(videoId, video) || (!youtube && track ? textTrackCaptions(videoId, track, video) : null);
+  if (!youtube && fullCaptions) shown.seen = true;
+  // Pop-on captions disappear between lines; once seen, captions count as on.
+  const enabled = !!track || button?.getAttribute('aria-pressed') === 'true' || (!button && rows.length > 0) ||
+    !youtube && shown.seen && !notEnglish;
   let captionStatus = 'waiting';
   if (ad || video.seeking) captionStatus = 'waiting';
   else if (!track && (metadata?.available === false && !(enabled && english(metadata.language)) ||
@@ -147,7 +202,8 @@ async function sample() {
       visible = [];
       const next = new Map();
       for (const cue of active) {
-        const text = normalize(cue.getCueAsHTML?.().textContent || cue.text || '');
+        const raw = cue.getCueAsHTML?.().textContent || cue.text || '';
+        const text = normalize(youtube ? raw : LiveCaptionSites.tidy(raw));
         const key = JSON.stringify([cue.id, cue.startTime]);
         if (finishedExact.has(key)) continue;
         next.set(key, { text, observed: exact.get(key)?.observed ?? position,
@@ -171,7 +227,6 @@ async function sample() {
   }
   const sent = outbox.length;
   const sentGeneration = generation;
-  const fullCaptions = fullTrack(videoId);
   busy = true;
   try {
     const response = await chrome.runtime.sendMessage({ type: 'state', session, state: {

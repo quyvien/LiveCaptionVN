@@ -13,7 +13,7 @@ try {
     if ($LASTEXITCODE) { throw 'dotnet tool restore failed' }
     dotnet publish LiveCaptionVN -c Release -r win-x64 --self-contained -p:Version=$Version -o artifacts\publish
     if ($LASTEXITCODE) { throw 'dotnet publish failed' }
-    dotnet vpk pack -u LiveCaptionVN -v $Version -p artifacts\publish -e LiveCaptionVN.exe -o artifacts\releases
+    dotnet vpk pack -u LiveCaptionVN -v $Version -p artifacts\publish -e LiveCaptionVN.exe -i LiveCaptionVN\LiveCaptionVN.ico -o artifacts\releases
     if ($LASTEXITCODE) { throw 'vpk pack failed' }
     if ($Upload) {
         if (-not $env:GITHUB_TOKEN) { throw 'Set GITHUB_TOKEN before using -Upload' }

@@ -13,6 +13,7 @@ if (Test-Path $zip) { Remove-Item -Force $zip }
 
 $files = @(Get-Item (Join-Path $source 'manifest.json'), (Join-Path $source 'popup.html'))
 $files += Get-ChildItem $source -Filter '*.js' -File | Where-Object { $_.Extension -eq '.js' }
+$icons = @(Get-ChildItem (Join-Path $source 'icons') -Filter 'icon-*.png' -File)
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -21,6 +22,10 @@ try {
     foreach ($file in $files) {
         [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
             $archive, $file.FullName, $file.Name, [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+    foreach ($icon in $icons) {
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, $icon.FullName, "icons/$($icon.Name)", [System.IO.Compression.CompressionLevel]::Optimal)
     }
 }
 finally { $archive.Dispose() }

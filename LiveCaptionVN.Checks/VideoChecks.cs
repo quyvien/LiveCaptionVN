@@ -148,6 +148,10 @@ internal static class VideoChecks
         check(history.History.Count == 1 && history.History[0].Reading == "Bỏ đọc", "Skipped speech remains visibly marked in caption history");
 
         check(!BrowserBridge.IsValid(new("bad", double.NaN, false, 1, false)) && !BrowserBridge.IsValid(new("video123", 1, false, 0, false)), "Browser bridge rejects invalid IDs and non-finite/invalid playback clocks");
+        check(BrowserBridge.IsValid(new("netflix-81234567", 1, false, 1, false)) && BrowserBridge.IsValid(new("coursera-AbC12", 1, false, 1, false))
+            && BrowserSites.Name("netflix-81234567") == "Netflix" && BrowserSites.Name("udemy-1234567") == "Udemy"
+            && BrowserSites.Name("coursera-AbC12") == "Coursera" && BrowserSites.Name("dQw4w9WgXcQ") == "YouTube",
+            "Browser bridge accepts Netflix/Udemy/Coursera ids and names the site");
         await using var bridge = new BrowserBridge();
         var received = new ConcurrentQueue<BrowserSnapshot>(); bridge.Snapshot += received.Enqueue; bridge.Start();
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
