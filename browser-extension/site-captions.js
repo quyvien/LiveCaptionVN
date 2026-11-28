@@ -6,14 +6,25 @@
   (document.head || document.documentElement).append(state);
   // Stay well inside the app's 20,000-cue / 2 MB request limits.
   const maxPieces = 20000, maxChars = 1_000_000, maxBytes = 5_000_000;
-  const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  const clean = text => String(text)
-    .replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
+  const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+    lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', hellip: '…', mdash: '—', ndash: '–' };
+  const clean = text => LiveCaptionSites.tidy(text).replace(/<[^>]*>/g, '')
     .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, code) => code[0] === '#'
       ? String.fromCodePoint(parseInt(code.slice(1).replace(/^x/i, ''), /^#x/i.test(code) ? 16 : 10) || 32)
       : entities[code.toLowerCase()] ?? all)
-    .replace(/\s+/g, ' ').replace(/^-\s*/, '').trim();
-  const vttTime = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/;
+    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+  // "- What money?<br/>- Don't pretend." holds two speakers' lines.
+  function dialogueTurns(raw) {
+    const lines = String(raw).split(/\r?\n|<br\s*\/?>/i);
+    const turn = line => /^\s*[-–—]\s*[^\d\s-]/.test(line.replace(/<[^>]*>/g, ''));
+    if (lines.filter(turn).length < 2) return [raw];
+    const turns = [];
+    for (const line of lines) {
+      if (turn(line) || !turns.length) turns.push(line); else turns[turns.length - 1] += '\n' + line;
+    }
+    return turns;
+  }
+  const vttTime =/(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})/;
   function seconds(match) {
     return (+(match[1] || 0)) * 3600 + (+match[2]) * 60 + (+match[3]) + (+match[4].padEnd(3, '0')) / 1000;
   }
@@ -28,7 +39,7 @@
       if (!start || !end) continue;
       const body = [];
       while (i + 1 < lines.length && lines[i + 1].trim()) body.push(lines[++i]);
-      cues.push([seconds(start), seconds(end), clean(body.join(' '))]);
+      cues.push([seconds(start), seconds(end), body.join('\n')]);
     }
     return { language, cues };
   }
@@ -51,7 +62,7 @@
       const start = ttmlTime(attr(match[1] || '', 'begin'), tickRate, frameRate);
       let end = ttmlTime(attr(match[1] || '', 'end'), tickRate, frameRate);
       if (!Number.isFinite(end)) end = start + ttmlTime(attr(match[1] || '', 'dur'), tickRate, frameRate);
-      cues.push([start, end, clean(match[2])]);
+      cues.push([start, end, match[2]]);
     }
     return { language: attr(root, 'xml:lang'), cues };
   }
@@ -71,12 +82,20 @@
     if (parsed.language && !/^en(?:-|$)/i.test(parsed.language)) return;
     const pieces = [];
     let chars = 0;
-    for (const [start, end, line] of parsed.cues) {
-      const text = line.slice(0, 4000);
-      if (!text || !Number.isFinite(start) || !(end > start) || start < 0) continue;
-      if (pieces.length >= maxPieces || chars + text.length > maxChars) break;
-      chars += text.length;
-      pieces.push([Math.round(start * 1000), Math.round(end * 1000), text]);
+    for (const [start, end, raw] of parsed.cues) {
+      if (!Number.isFinite(start) || !(end > start) || start < 0) continue;
+      // One piece per speaker turn: the translator drops a short line ("What money?") when two
+      // turns arrive as one input. The cue's time is shared out by length.
+      const turns = dialogueTurns(raw).map(turn => clean(turn).slice(0, 4000)).filter(Boolean);
+      const length = turns.reduce((sum, turn) => sum + turn.length, 0);
+      let at = start;
+      for (const [i, text] of turns.entries()) {
+        if (pieces.length >= maxPieces || chars + text.length > maxChars) break;
+        const stop = i === turns.length - 1 ? end : at + (end - start) * text.length / length;
+        chars += text.length;
+        pieces.push([Math.round(at * 1000), Math.round(stop * 1000), text]);
+        at = stop;
+      }
     }
     if (!pieces.length || LiveCaptionSites.looksEnglish(pieces.map(piece => piece[2])) === false) return;
     pieces.sort((a, b) => a[0] - b[0]);

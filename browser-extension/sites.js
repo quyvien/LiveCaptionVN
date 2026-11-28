@@ -49,5 +49,11 @@ var LiveCaptionSites = (() => {
     if (words < 12) return null;
     return hits / words >= .12 && foreign / words < .1;
   }
-  return { site, find, looksEnglish };
+  // Two-speaker subtitles ("- What money?\n- Don’t pretend.") and typographic quotes confuse the
+  // translator: drop the turn dashes at each line start and use plain quotes. Keeps line breaks out.
+  function tidy(text) {
+    return String(text).replace(/[‘’‛′]/g, "'").replace(/[“”„″]/g, '"')
+      .split(/\r?\n|<br\s*\/?>/i).map(line => line.replace(/^\s*[-–—]\s*(?=[^\d\s-])/, '')).join(' ');
+  }
+  return { site, find, looksEnglish, tidy };
 })();

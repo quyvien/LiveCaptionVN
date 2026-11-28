@@ -32,7 +32,7 @@ function textTrackCaptions(videoId, track, video) {
     const pieces = [];
     let chars = 0;
     for (const cue of cues) {
-      const text = normalize(cue.getCueAsHTML?.().textContent || cue.text || '').replace(/^-\s*/, '').slice(0, 4000);
+      const text = normalize(LiveCaptionSites.tidy(cue.getCueAsHTML?.().textContent || cue.text || '')).slice(0, 4000);
       if (!text || !(cue.endTime > cue.startTime) || pieces.length >= 20000 || chars + text.length > 1_000_000) continue;
       chars += text.length;
       pieces.push([Math.round(cue.startTime * 1000), Math.round(cue.endTime * 1000), text]);
@@ -168,7 +168,7 @@ async function sample() {
       rows = Array.from(document.querySelectorAll(selector))
         .filter(node => !video.ended && node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
         .map(node => ({ node, parts: youtube ? Array.from(node.querySelectorAll('.ytp-caption-segment')) : [],
-          text: normalize(node.innerText || '') })).filter(row => row.text);
+          text: normalize(youtube ? node.innerText || '' : LiveCaptionSites.tidy(node.innerText || '')) })).filter(row => row.text);
       if (rows.length) break;
     }
   }
@@ -202,7 +202,8 @@ async function sample() {
       visible = [];
       const next = new Map();
       for (const cue of active) {
-        const text = normalize(cue.getCueAsHTML?.().textContent || cue.text || '');
+        const raw = cue.getCueAsHTML?.().textContent || cue.text || '';
+        const text = normalize(youtube ? raw : LiveCaptionSites.tidy(raw));
         const key = JSON.stringify([cue.id, cue.startTime]);
         if (finishedExact.has(key)) continue;
         next.set(key, { text, observed: exact.get(key)?.observed ?? position,

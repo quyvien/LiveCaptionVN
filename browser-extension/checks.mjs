@@ -252,6 +252,8 @@ assert.equal(S.looksEnglish(['Hôm nay chúng ta sẽ học về mạng nơ-ron 
 assert.equal(S.looksEnglish(['Hoy vamos a aprender cómo funciona una red neuronal en la práctica diaria.']), false);
 assert.equal(S.looksEnglish(['Today we are going to learn how a neural network works and what it can do for you.']), true);
 assert.equal(S.looksEnglish(['Hello there']), null);
+assert.equal(S.tidy('- What money?\n- Don’t “pretend”.'), "What money? Don't \"pretend\".");
+assert.equal(S.tidy('It costs -5 dollars - or more.'), 'It costs -5 dollars - or more.');
 
 const siteCaptionsSource = await readFile(new URL('./site-captions.js', import.meta.url), 'utf8');
 function pageScript(href) {
@@ -287,6 +289,7 @@ const ttml = `<?xml version="1.0" encoding="utf-8"?>
 <body><div>
 <p begin="20000000t" end="45000000t" region="r1">- Where are you going?<br/>- Home &amp; away.</p>
 <p begin="60000000t" end="80000000t"><span style="s1">I think you know</span> exactly what I mean.</p>
+<p begin="80000000t" end="90000000t">- What money?<br/>- Don’t pretend you don&rsquo;t know.</p>
 <p begin="0:00:09.500" end="0:00:11.000">We should talk about it now.</p>
 </div></body></tt>`;
 const netflix = pageScript('https://www.netflix.com/watch/81234567');
@@ -297,10 +300,11 @@ assert.equal(netflix.node.dataset.revision, undefined);
 netflix.get('https://ipv4.nflxvideo.net/?o=3').respond(ttml, 'application/octet-stream', 'arraybuffer');
 const netflixTrack = JSON.parse(netflix.node.textContent);
 assert.equal(netflixTrack.id, 'netflix-81234567');
-assert.deepEqual(netflixTrack.pieces, [[2000, 4500, 'Where are you going? - Home & away.'],
-  [6000, 8000, 'I think you know exactly what I mean.'], [9500, 11000, 'We should talk about it now.']]);
+assert.deepEqual(netflixTrack.pieces, [[2000, 3563, 'Where are you going?'], [3563, 4500, 'Home & away.'],
+  [6000, 8000, 'I think you know exactly what I mean.'], [8000, 8275, 'What money?'], [8275, 9000, "Don't pretend you don't know."],
+  [9500, 11000, 'We should talk about it now.']]);
 netflix.get('https://ipv4.nflxvideo.net/?o=4').respond(ttml.replace('We should talk', 'Next episode talk'));
-assert.equal(JSON.parse(netflix.node.textContent).pieces[2][2], 'We should talk about it now.');
+assert.equal(JSON.parse(netflix.node.textContent).pieces.at(-1)[2], 'We should talk about it now.');
 console.log('PASS extension: Netflix TTML read from the player download (ticks, <br>, entities), media and non-English tracks ignored, first track kept');
 
 const udemy = pageScript('https://www.udemy.com/course/react/learn/lecture/1234567');
