@@ -126,7 +126,7 @@ public sealed class VideoWindow : Window
         ThemeMode = ThemeMode.Light;
 #pragma warning restore WPF0001
         Resources.MergedDictionaries.Add(Theme.Resources);
-        Title = "LiveCaptionVN • YouTube và video"; Width = 1180; Height = 880; MinWidth = 900; MinHeight = 680;
+        Title = "LiveCaptionVN • YouTube và video"; Icon = Theme.AppIcon; Width = 1180; Height = 880; MinWidth = 900; MinHeight = 680;
         Background = Theme.Brush("Paper"); Foreground = Theme.Brush("Ink"); FontFamily = Theme.Font("UiFont"); FontSize = 14;
         var shell = new Grid();
         shell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
