@@ -392,3 +392,62 @@ const netflixState = { type: 'state', session: connection.session, state: { posi
 assert.equal((await send(netflixState, { tab: { id: 7 }, frameId: 0, url: 'https://www.netflix.com/watch/81234567' })).ok, true);
 assert.equal((await send(netflixState, { tab: { id: 7 }, frameId: 0, url: 'https://evil.example/watch/1' })).ok, false);
 console.log('PASS extension: pairing works on Netflix/Udemy/Coursera video pages only');
+
+// --- Speaker pitch: male/female voice ---
+const pitchCtx = vm.createContext({ Math, Float32Array });
+vm.runInContext(await readFile(new URL('./pitch.js', import.meta.url), 'utf8') + ';globalThis.P = LiveCaptionPitch;', pitchCtx);
+const P = pitchCtx.P;
+const voice = (hz, rate = 48000, n = 2048) => Float32Array.from({ length: n }, (_, i) =>
+  .3 * Math.sin(2 * Math.PI * hz * i / rate) + .15 * Math.sin(4 * Math.PI * hz * i / rate) + .08 * Math.sin(6 * Math.PI * hz * i / rate));
+for (const [hz, rate] of [[110, 48000], [140, 44100], [215, 48000], [250, 44100]])
+  assert.ok(Math.abs(P.detect(voice(hz, rate), rate) - hz) < 3, `pitch ${hz} Hz at ${rate}`);
+assert.equal(P.detect(new Float32Array(2048), 48000), null, 'silence');
+let seed = 7;
+const noise = Float32Array.from({ length: 2048 }, () => ((seed = seed * 16807 % 2147483647) / 2147483647 - .5) * .6);
+assert.equal(P.detect(noise, 48000), null, 'noise is not voiced');
+assert.equal(P.median([200, 120, 210]), 200);
+console.log('PASS extension: pitch of male (110–140 Hz) and female (215–250 Hz) voices, silence and noise unvoiced');
+
+// Capture path: the paired tab is listened to (not muted) and pitch rides on each state, on the video clock.
+{
+  let listener, connection, muted = false, closed = 0;
+  const posted = [], toOffscreen = [];
+  const mock = {
+    tabs: { query: async () => [{ id: 9, url: 'https://www.youtube.com/watch?v=video123' }], sendMessage: async () => {},
+      get: async () => ({ mutedInfo: { muted } }), update: async (_, value) => { muted = value.muted; return { mutedInfo: { muted } }; },
+      onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
+    tabCapture: { getMediaStreamId: async ({ targetTabId }) => 'stream-' + targetTabId },
+    offscreen: { createDocument: async () => {}, closeDocument: async () => { closed++; } },
+    runtime: { id: 'test', getURL: path => 'chrome-extension://test/' + path, getContexts: async () => [],
+      onMessage: { addListener: cb => { listener = cb; } },
+      sendMessage: async message => { toOffscreen.push(message); return { ok: true }; } },
+    storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } } }
+  };
+  const ctx = vm.createContext({ chrome: mock, URL, AbortSignal, crypto: webcrypto, Date,
+    importScripts: () => vm.runInContext(sitesSource, ctx),
+    fetch: async (url, options) => { posted.push(JSON.parse(options.body)); return { ok: true, status: 200 }; } });
+  vm.runInContext(await readFile(new URL('./background.js', import.meta.url), 'utf8'), ctx);
+  const ask = (value, sender) => new Promise(resolve => listener(value, sender, resolve));
+  const started = await ask({ type: 'configure', token: 'B'.repeat(48) }, { url: 'chrome-extension://test/popup.html' });
+  assert.equal(started.voice, true);
+  assert.equal(muted, false, 'tab capture keeps the tab silent; no mute');
+  assert.deepEqual(JSON.parse(JSON.stringify(toOffscreen[0])), { target: 'offscreen', type: 'capture', streamId: 'stream-9' });
+  const offscreen = { url: 'chrome-extension://test/offscreen.html' };
+  const now = Date.now();
+  listener({ type: 'pitch', at: now - 1000, hz: 212 }, offscreen, () => {});
+  listener({ type: 'pitch', at: now - 500, hz: 9999 }, offscreen, () => {}); // out of range: ignored
+  listener({ type: 'pitch', at: now - 250, hz: 208 }, offscreen, () => {});
+  const tab = { tab: { id: 9 }, frameId: 0, url: 'https://www.youtube.com/watch?v=video123' };
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video123', position: 30, rate: 2, paused: false, clock: now } }, tab);
+  const sent = posted.at(-1);
+  assert.equal(sent.clock, undefined);
+  assert.deepEqual(sent.pitch, [{ position: 28, hz: 212 }, { position: 29.5, hz: 208 }]);
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video123', position: 31, rate: 1, paused: false, clock: now + 500 } }, tab);
+  assert.equal(posted.at(-1).pitch, undefined, 'each frame is sent once');
+  listener({ type: 'pitch', at: now, hz: 200 }, offscreen, () => {});
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video123', position: 31, rate: 1, paused: true, clock: now + 900 } }, tab);
+  assert.equal(posted.at(-1).pitch, undefined, 'no pitch while paused');
+  await ask({ type: 'disconnect' }, { url: 'chrome-extension://test/popup.html' });
+  assert.equal(toOffscreen.at(-1).type, 'stop'); assert.equal(closed, 1);
+  console.log('PASS extension: tab audio captured instead of muting, pitch placed on the video clock once, stopped on disconnect');
+}

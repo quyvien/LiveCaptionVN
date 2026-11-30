@@ -11,7 +11,8 @@ New-Item -ItemType Directory -Force $outDir | Out-Null
 $zip = Join-Path $outDir "livecaptionvn-$version.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 
-$files = @(Get-Item (Join-Path $source 'manifest.json'), (Join-Path $source 'popup.html'))
+$files = @(Get-Item (Join-Path $source 'manifest.json'))
+$files += Get-ChildItem $source -Filter '*.html' -File
 $files += Get-ChildItem $source -Filter '*.js' -File | Where-Object { $_.Extension -eq '.js' }
 $icons = @(Get-ChildItem (Join-Path $source 'icons') -Filter 'icon-*.png' -File)
 

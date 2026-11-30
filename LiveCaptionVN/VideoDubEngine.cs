@@ -22,6 +22,10 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     private bool disposed;
     private long playbackRevision;
     public bool Reading { get; private set; } = true;
+    // The voice upcoming cues should use. Audio prepared with another voice (the speaker changed
+    // after it was made) is dropped and made again; the cue already playing or due now is kept.
+    public Func<string?>? CurrentVoice { get; set; }
+    public int Revoiced { get; private set; }
     public int ReadyCount => prepared.Count;
     public int CueCount => cues.Count;
     public int TranslatedCount => translations.Count;
@@ -73,6 +77,16 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         var window = cues.Where(x => x.End > position && x.Start <= position + 45).Take(8).ToArray();
         var keep = window.Select(x => x.Id).ToHashSet();
         foreach (var id in prepared.Keys.Where(x => !keep.Contains(x))) prepared.TryRemove(id, out _);
+        if (CurrentVoice?.Invoke() is string voice)
+        {
+            foreach (var stale in prepared.Values.Where(x => x.Voice is not null && x.Voice != voice
+                && x.Cue.Start > position && x.Cue.Id != active?.Id).ToArray())
+            {
+                if (!prepared.TryRemove(stale.Cue.Id, out _)) continue;
+                Revoiced++;
+                Diagnostics.Mark("video_revoice", stale.Cue.Id, new { from = stale.Voice, to = voice });
+            }
+        }
         if (backend is IStagedVideoPreparation staged && translateTask.IsCompleted)
         {
             // Translation and speech run in separate workers: translate nearest-first to the end of

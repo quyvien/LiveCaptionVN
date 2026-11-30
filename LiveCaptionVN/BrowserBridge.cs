@@ -13,7 +13,10 @@ public sealed record BrowserLiveCue(long Id, string Text, double Observed, doubl
     long? Continues = null, double? ObservedAgeMs = null);
 public sealed record BrowserSnapshot(string VideoId, double Position, bool Paused, double Rate, bool Seeking,
     BrowserCue[]? Captions = null, string? CaptionStatus = null, Guid SessionId = default, bool Started = false,
-    bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null);
+    bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null, BrowserPitch[]? Pitch = null);
+// The original speaker's pitch at a video position, measured by the extension from the tab's audio
+// (voiced quarter-second frames only). The audio itself never leaves the browser.
+public sealed record BrowserPitch(double Position, double Hz);
 
 // Explicit pairing token, loopback only, bounded input; no page can issue playback/file commands.
 public sealed class BrowserBridge : IAsyncDisposable
@@ -99,7 +102,10 @@ public sealed class BrowserBridge : IAsyncDisposable
                 && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000
                 && (x.ObservedAgeMs is null || x.ObservedAgeMs is >= 0 and <= 604800000)
                 && double.IsFinite(x.Observed) && x.Observed is >= 0 and <= 604800
-                && (x.Start is null && x.End is null || x.Start is >= 0 && x.End is <= 604800 && x.End > x.Start)));
+                && (x.Start is null && x.End is null || x.Start is >= 0 && x.End is <= 604800 && x.End > x.Start)))
+        && (state.Pitch is null || state.Pitch.Length <= 400 && state.Pitch.All(x =>
+            x is not null && double.IsFinite(x.Position) && x.Position is >= 0 and <= 604800
+            && double.IsFinite(x.Hz) && x.Hz is >= 50 and <= 500));
     }
     public async ValueTask DisposeAsync()
     {

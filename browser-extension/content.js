@@ -230,7 +230,7 @@ async function sample() {
   busy = true;
   try {
     const response = await chrome.runtime.sendMessage({ type: 'state', session, state: {
-      videoId, position, paused, rate: video.playbackRate, seeking: video.seeking,
+      videoId, position, paused, rate: video.playbackRate, seeking: video.seeking, clock: Date.now(),
       captionStatus, generation, liveCaptions: outbox.map(({ observedAt, ...cue }) =>
         ({ ...cue, observedAgeMs: Math.max(0, now - observedAt) })),
       ...(fullCaptions && { captions: fullCaptions.pieces.map(([start, end, text]) => ({ start: start / 1000, end: end / 1000, text })) })

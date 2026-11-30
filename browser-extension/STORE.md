@@ -1,6 +1,6 @@
 # Thông tin đăng lên cửa hàng / Store listing
 
-Dùng cho Chrome Web Store và Microsoft Edge Add-ons. Phiên bản gói: xem `manifest.json` (hiện 0.6.0). Gói zip tạo bằng `scripts/Pack-Extension.ps1`.
+Dùng cho Chrome Web Store và Microsoft Edge Add-ons. Phiên bản gói: xem `manifest.json` (hiện 0.7.0). Gói zip tạo bằng `scripts/Pack-Extension.ps1`.
 
 Category suggestion / Danh mục gợi ý: Accessibility (hoặc Productivity / Tiện ích năng suất).
 Privacy policy: đăng `PRIVACY.md` ở một URL công khai và dán URL đó vào ô chính sách quyền riêng tư.
@@ -24,7 +24,7 @@ Tiện ích làm gì:
 - Đọc phụ đề tiếng Anh mà trình phát của trang đã tải sẵn cho video, hoặc phụ đề đang hiện trên màn hình (không gửi thêm yêu cầu nào tới trang).
 - Đọc vị trí phát, trạng thái tạm dừng và tốc độ phát của video.
 - Gửi các dữ liệu đó tới app LiveCaptionVN trên chính máy bạn (127.0.0.1:18765) kèm mã ghép nối.
-- Tắt tiếng tab video trong lúc dịch để bạn nghe giọng đọc tiếng Việt từ app, và bật tiếng lại khi bạn ngắt kết nối.
+- Nghe âm thanh của tab video đang dịch (tab không phát ra loa) chỉ để đo cao độ giọng, giúp app chọn giọng đọc nam hay nữ. Âm thanh không được ghi, lưu hay gửi đi.
 
 Quyền riêng tư: không có tài khoản, không có phân tích, không gửi dữ liệu tới bất kỳ máy chủ nào. Mọi dữ liệu chỉ đi tới app trên máy bạn. Xem chính sách quyền riêng tư để biết chi tiết.
 
@@ -45,7 +45,7 @@ What it does:
 - Reads the English caption track the site's player has already downloaded, or the captions shown on screen (it makes no extra requests to the site).
 - Reads the video's playback position, paused state and playback speed.
 - Sends that data to the LiveCaptionVN app on your own computer (127.0.0.1:18765) together with the pairing code.
-- Mutes the video tab while a session runs so you hear the Vietnamese voice from the app, and restores the sound when you disconnect.
+- Listens to the paired video tab (which then stays silent) only to measure the speaking pitch, so the app can read with a male or female voice. The audio is never recorded, stored or sent.
 
 Privacy: no account, no analytics, and nothing is sent to any server. Data goes only to the app on your computer. See the privacy policy for details.
 
@@ -59,6 +59,8 @@ VI: Gửi phụ đề tiếng Anh và vị trí phát của video trong tab hi�
 
 ## Permission justifications
 
+- `tabCapture`: Listens to the paired tab only while a session runs, to measure the speaker's pitch (male or female voice). Only pitch values (about four numbers per second) go to the local app; the audio is not recorded, stored or sent. Capturing also keeps the tab from playing through the speakers, replacing muting.
+- `offscreen`: A hidden extension page (`offscreen.html`) holds the tab audio stream and runs the pitch measurement, because a service worker cannot use audio.
 - `storage`: Keeps the current session (paired tab, pairing code, and whether the extension muted the tab) in `chrome.storage.session` so the session survives the background service worker restarting and the tab can be unmuted correctly. Session storage is cleared when the browser closes; nothing is saved long term.
 - No `tabs` or `activeTab` permission: when the user clicks "Dịch video này", the extension finds the current tab with `chrome.tabs.query` and checks that its URL is a supported video page; the host permissions below already make that URL readable, and muting/unmuting the paired tab needs no permission.
 - Host permission `http://127.0.0.1:18765/*`: The only place data is sent. This is the LiveCaptionVN desktop app listening on the user's own computer.

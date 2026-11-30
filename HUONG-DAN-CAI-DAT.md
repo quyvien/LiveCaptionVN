@@ -49,7 +49,7 @@ Nếu mất mạng hoặc có lỗi, thẻ hiện thông báo và nút **Thử l
 
 ### 4.1. Cài tiện ích trình duyệt (làm một lần)
 
-1. Trên cùng trang phát hành ở mục 2, tải tệp **`livecaptionvn-0.6.0.zip`** và giải nén vào một thư mục cố định (ví dụ `Documents\LiveCaptionVN-extension`). Đừng xóa thư mục này sau khi cài.
+1. Trên cùng trang phát hành ở mục 2, tải tệp **`livecaptionvn-0.7.0.zip`** và giải nén vào một thư mục cố định (ví dụ `Documents\LiveCaptionVN-extension`). Đừng xóa thư mục này sau khi cài.
 2. Mở trình duyệt và vào trang quản lý tiện ích:
    - Chrome: gõ `chrome://extensions` vào thanh địa chỉ.
    - Edge: gõ `edge://extensions`.
@@ -76,7 +76,7 @@ Nếu app chỉ hiện **“Đang nhận phụ đề”**, app đang dịch theo
 Mẹo:
 
 - Nên tạm dừng video khoảng 20–30 giây lúc đầu để app nạp xong giọng đọc.
-- Chọn giọng **Xuân Vĩnh** hoặc **Quỳnh Anh** ở góc trên bên phải.
+- Giọng đọc mặc định là **Tự động**: người nói là nữ thì app đọc bằng **Quỳnh Anh**, là nam thì đọc bằng **Xuân Vĩnh**. Khi đổi người nói, giọng đổi theo sau khoảng một câu. Nếu nhận sai (nhạc nền to, giọng trẻ em…), chọn hẳn **Xuân Vĩnh** hoặc **Quỳnh Anh** ở góc trên bên phải.
 - **Tắt giọng đọc** để chỉ xem phụ đề. **Dừng phiên** để kết thúc; tiếng gốc của tab được bật lại.
 - Hãy chọn đúng phụ đề tiếng Anh. Phụ đề tiếng Việt hoặc ngôn ngữ khác (kể cả phụ đề YouTube tự dịch) bị bỏ qua, và app nhắc **“Bật phụ đề tiếng Anh”**.
 
