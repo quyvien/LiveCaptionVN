@@ -148,6 +148,46 @@ internal static class VideoChecks
         check(history.History.Count == 1 && history.History[0].Reading == "Bỏ đọc", "Skipped speech remains visibly marked in caption history");
 
         check(!BrowserBridge.IsValid(new("bad", double.NaN, false, 1, false)) && !BrowserBridge.IsValid(new("video123", 1, false, 0, false)), "Browser bridge rejects invalid IDs and non-finite/invalid playback clocks");
+        check(BrowserBridge.IsValid(new("video123", 1, false, 1, false, Pitch: [new(0.5, 212)]))
+            && !BrowserBridge.IsValid(new("video123", 1, false, 1, false, Pitch: [new(0.5, 9000)]))
+            && !BrowserBridge.IsValid(new("video123", 1, false, 1, false, Pitch: [new(double.NaN, 200)]))
+            && !BrowserBridge.IsValid(new("video123", 1, false, 1, false, Pitch: Enumerable.Repeat(new BrowserPitch(1, 200), 401).ToArray())),
+            "Browser bridge accepts bounded speaker pitch and rejects out-of-range values");
+
+        // Automatic voice follows the speaker's pitch, with a gap so one speaker does not flip.
+        static BrowserPitch[] Voiced(double from, double to, double hz)
+            => Enumerable.Range(0, (int)Math.Round((to - from) / .25)).Select(i => new BrowserPitch(from + i * .25, hz)).ToArray();
+        var gender = new VoiceGenderTracker();
+        check(!gender.Add(Voiced(0, 1, 120)) && gender.Female is null && gender.Voice == VieNeuReadbackAudio.DefaultVoice,
+            "Voice tracker waits for 1.5 s of voiced speech before deciding");
+        check(gender.Add(Voiced(1, 2, 125)) && gender.Female == false, "A low-pitched speaker selects the male voice");
+        check(!gender.Add(Voiced(2, 6, 165)) && gender.Female == false, "Pitch near the boundary keeps the current voice");
+        check(gender.Add(Voiced(6, 9, 215)) && gender.Female == true && gender.Voice == VieNeuReadbackAudio.FemaleVoice,
+            "A woman speaking for a few seconds switches to the female voice");
+        check(!gender.Add(Voiced(9, 9.5, 120)) && gender.Female == true, "Half a second of a low voice does not switch back");
+        gender.Reset();
+        check(gender.Female is null && gender.MedianHz is null, "A new video starts with no voice decision");
+
+        // Audio prepared with the old voice is made again after the speaker changes; the cue due now is kept.
+        string speaker = VieNeuReadbackAudio.DefaultVoice;
+        var voicedBackend = new VoicedBackend { Voice = () => speaker };
+        var revoice = new VideoDubEngine(voicedBackend) { CurrentVoice = () => speaker };
+        revoice.Load([new("a", 1, 2, "One."), new("b", 3, 4, "Two."), new("c", 5, 6, "Three.")]);
+        async Task Settle(double position)
+        {
+            for (int i = 0; i < 200 && revoice.ReadyCount < 3 - (position >= 2 ? 1 : 0); i++)
+            { revoice.Tick(position, false, 1); await Task.Delay(10); }
+        }
+        await Settle(0);
+        check(revoice.ReadyCount == 3 && voicedBackend.Made.All(x => x.Voice == VieNeuReadbackAudio.DefaultVoice), "Track cues are first prepared with the current voice");
+        speaker = VieNeuReadbackAudio.FemaleVoice;
+        revoice.Tick(1.5, false, 1);
+        check(revoice.Revoiced == 2, "Switching voice drops the upcoming cues made with the old voice but keeps the cue due now");
+        for (int i = 0; i < 200 && revoice.ReadyCount < 3; i++) { revoice.Tick(1.5, false, 1); await Task.Delay(10); }
+        check(voicedBackend.Made.Where(x => x.Id is "b" or "c").GroupBy(x => x.Id).All(g => g.Last().Voice == VieNeuReadbackAudio.FemaleVoice)
+            && voicedBackend.Made.Count(x => x.Id == "a") == 1,
+            "Upcoming cues are made again with the new voice");
+        await revoice.DisposeAsync();
         check(BrowserBridge.IsValid(new("netflix-81234567", 1, false, 1, false)) && BrowserBridge.IsValid(new("coursera-AbC12", 1, false, 1, false))
             && BrowserSites.Name("netflix-81234567") == "Netflix" && BrowserSites.Name("udemy-1234567") == "Udemy"
             && BrowserSites.Name("coursera-AbC12") == "Coursera" && BrowserSites.Name("dQw4w9WgXcQ") == "YouTube",
@@ -196,6 +236,22 @@ internal static class VideoChecks
             Synthesized.Enqueue(cue.Id);
             if (SynthesisGate is { } gate) await gate.Task.WaitAsync(token);
             return new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese));
+        }
+        public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
+        public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
+    }
+    private sealed class VoicedBackend : IStagedVideoPreparation
+    {
+        public Func<string> Voice { get; init; } = () => VieNeuReadbackAudio.DefaultVoice;
+        public ConcurrentQueue<(string Id, string Voice)> Made { get; } = new();
+        public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token) => Task.FromResult("VI " + cue.English);
+        public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
+            => await PrepareAsync(cue, await TranslateAsync(cue, token), token);
+        public Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
+        {
+            string voice = Voice();
+            Made.Enqueue((cue.Id, voice));
+            return Task.FromResult(new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese), voice));
         }
         public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
         public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;

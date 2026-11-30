@@ -73,7 +73,8 @@ public static class YouTubeTrack
     }
 }
 
-public sealed record PreparedCue(SubtitleCue Cue, string Vietnamese, byte[] Audio);
+// Voice: the speaker voice the audio was made with, when the backend chooses one per cue.
+public sealed record PreparedCue(SubtitleCue Cue, string Vietnamese, byte[] Audio, string? Voice = null);
 public interface IVideoPreparation
 {
     Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token);
@@ -98,9 +99,10 @@ internal sealed class BrowserTrackPreparation(Func<SubtitleCue, CancellationToke
         => await PrepareAsync(cue, await TranslateAsync(cue, token).ConfigureAwait(false), token).ConfigureAwait(false);
     public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
     {
-        var wav = await audio.SynthesizeAsync(vietnamese, voice(), token).ConfigureAwait(false);
+        string speaker = voice();
+        var wav = await audio.SynthesizeAsync(vietnamese, speaker, token).ConfigureAwait(false);
         Diagnostics.Mark("video_audio_ready", cue.Id);
-        return new(cue, vietnamese, wav);
+        return new(cue, vietnamese, wav, speaker);
     }
     public Task PlayAsync(byte[] wav, CancellationToken token) => audio.PlayAsync(wav, token);
     public Task PlayAsync(byte[] wav, double slotSeconds, CancellationToken token)

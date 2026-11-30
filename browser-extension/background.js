@@ -15,8 +15,36 @@ importScripts('sites.js');
 // Any page of a supported site may send state (single-page apps change video without reloading).
 const supportedSite = url => !!LiveCaptionSites.site(url || '');
 const videoPage = url => !!LiveCaptionSites.find(url || '');
+// Speaker pitch from offscreen.js, waiting for the next state sample to place it on the video clock.
+let pitchFrames = [];
+const offscreenUrl = chrome.runtime.getURL('offscreen.html');
+async function startCapture(tabId) {
+  // Tab capture also stops the tab playing through the speakers, so no mute is needed.
+  const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  const open = await chrome.runtime.getContexts?.({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).catch(() => []);
+  if (!open?.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'],
+    justification: 'Measure the speaker pitch of the paired tab to choose a male or female Vietnamese voice.' });
+  const started = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'capture', streamId });
+  if (!started?.ok) throw new Error('capture failed');
+}
+async function stopCapture() {
+  pitchFrames = [];
+  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop' }).catch(() => {});
+  await chrome.offscreen?.closeDocument().catch(() => {});
+}
+// Place each pitch frame on the video clock using the sample's position and wall time.
+function withPitch(state) {
+  const { clock, ...rest } = state;
+  const frames = pitchFrames; pitchFrames = [];
+  if (!Number.isFinite(clock) || rest.paused || rest.seeking || !frames.length) return rest;
+  const pitch = frames.filter(frame => clock - frame.at < 3000)
+    .map(frame => ({ position: rest.position - (clock - frame.at) / 1000 * (rest.rate || 1), hz: frame.hz }))
+    .filter(frame => frame.position >= 0).slice(-400);
+  return pitch.length ? { ...rest, pitch } : rest;
+}
 async function disconnect(connection) {
   if (!connection) return;
+  if (connection.captured) await stopCapture();
   if (connection.mutedBySession) {
     const tab = await chrome.tabs.get(connection.tabId).catch(() => null);
     if (tab?.mutedInfo?.muted && tab.mutedInfo.extensionId === chrome.runtime.id)
@@ -38,6 +66,12 @@ async function muteTab(connection) {
   if (!muted.mutedInfo?.muted) throw new Error('Không xác nhận được tab video đã tắt tiếng.');
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message.target === 'offscreen') return; // For offscreen.js.
+  if (sender.url === offscreenUrl) {
+    if (message.type === 'pitch' && Number.isFinite(message.at) && message.hz >= 50 && message.hz <= 500)
+      pitchFrames = [...pitchFrames.slice(-399), { at: message.at, hz: message.hz }];
+    return;
+  }
   void serialize(async () => {
     const { connection } = await chrome.storage.session.get('connection');
     if (sender.url === chrome.runtime.getURL('popup.html')) {
@@ -52,16 +86,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         mutedBySession: !current.mutedInfo?.muted };
       const result = await post(next, { started: true });
       if (!result.ok) throw new Error('App từ chối kết nối. Kiểm tra mã ghép nối.');
+      // Listening to the tab lets the app match the speaker's voice; without it, mute the tab as before.
+      try { await startCapture(tab.id); next.captured = true; next.mutedBySession = false; }
+      catch { await stopCapture().catch(() => {}); }
       await chrome.storage.session.set({ connection: next });
       try {
-        await muteTab(next);
+        if (!next.captured) await muteTab(next);
         await chrome.tabs.sendMessage(tab.id, { type: 'watch', session: next.session });
       }
       catch {
         await disconnect(next);
         throw new Error('Không bắt đầu được phiên. Tải lại tab video (F5) rồi bấm Dịch video này.');
       }
-      return { ok: true, muted: true };
+      return { ok: true, muted: true, voice: !!next.captured };
     }
     if (!connection || sender.tab?.id !== connection.tabId || sender.frameId !== 0 || !supportedSite(sender.url))
       return { ok: false };
@@ -70,7 +107,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       return { ok: true };
     }
     if (message.type !== 'state' || message.session !== connection.session) return { ok: false };
-    const result = await post(connection, message.state).catch(() => null);
+    const result = await post(connection, withPitch(message.state || {})).catch(() => null);
     if (!result || result.status === 403 || result.status === 410) await disconnect(connection);
     return { ok: !!result?.ok };
   }).then(reply, error => reply({ ok: false, error: error.message }));
@@ -88,7 +125,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.mutedInfo?.muted === false) {
     void serialize(async () => {
       const { connection } = await chrome.storage.session.get('connection');
-      if (connection?.tabId === tabId) await muteTab(connection);
+      if (connection?.tabId === tabId && !connection.captured) await muteTab(connection);
     }).catch(() => {});
   }
 });

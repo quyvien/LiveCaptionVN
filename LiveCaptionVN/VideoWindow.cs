@@ -43,12 +43,16 @@ public sealed class VideoWindow : Window
     private BrowserDub? browserDub;
     private YouTubeLocalBackend? youtubeLocal;
     private (Func<SubtitleCue, CancellationToken, Task<string>> Translate, IReadbackAudio Audio)? browserBackend;
-    private volatile string selectedVoice = VieNeuReadbackAudio.DefaultVoice; // Read off the UI thread.
+    internal const string AutoVoice = "Tự động";
+    private volatile string selectedVoice = AutoVoice;
+    // The voice actually used (Tự động resolves it from the speaker's pitch). Read off the UI thread.
+    private volatile string effectiveVoice = VieNeuReadbackAudio.DefaultVoice;
+    private readonly VoiceGenderTracker speakerGender = new();
     private readonly ComboBox youtubeVoice = new()
     {
-        ItemsSource = new[] { VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
+        ItemsSource = new[] { AutoVoice, VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
         SelectedIndex = 0, Visibility = Visibility.Collapsed, MinWidth = 100,
-        Margin = new Thickness(4), ToolTip = "Giọng đọc YouTube trên máy"
+        Margin = new Thickness(4), ToolTip = "Giọng đọc. Tự động: giọng nữ khi người nói là nữ, giọng nam khi là nam."
     };
     private long playRequest;
     private Task? shutdownTask;
@@ -150,7 +154,7 @@ public sealed class VideoWindow : Window
         DockPanel.SetDock(barTools, Dock.Right);
         youtubeVoice.Width = 150; youtubeVoice.Margin = new Thickness(0, 0, 10, 0);
         System.Windows.Automation.AutomationProperties.SetName(youtubeVoice, "Giọng đọc");
-        youtubeVoice.SelectionChanged += (_, _) => { selectedVoice = (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice; SyncVoice(); };
+        youtubeVoice.SelectionChanged += (_, _) => { selectedVoice = (string?)youtubeVoice.SelectedItem ?? AutoVoice; UpdateEffectiveVoice(); };
         speeds.Margin = new Thickness(0, 0, 14, 0);
         speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên trình phát của trang; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); SyncVoice(); };
         read.Margin = new Thickness(0); read.VerticalAlignment = VerticalAlignment.Center;
@@ -355,12 +359,18 @@ public sealed class VideoWindow : Window
         ((ScaleTransform)wipeFill.RenderTransform).ScaleX = Math.Clamp((position - cue.Start) / (cue.End - cue.Start), 0, 1);
     }
 
+    private void UpdateEffectiveVoice()
+    {
+        effectiveVoice = selectedVoice == AutoVoice ? speakerGender.Voice : selectedVoice;
+        SyncVoice();
+    }
+    private string VoiceLabel() => selectedVoice == AutoVoice ? $"Tự động • {effectiveVoice}" : selectedVoice;
     private void SyncVoice()
     {
         bool on = read.IsChecked == true;
         muteButton.Content = on ? "Tắt giọng đọc" : "Bật giọng đọc";
         if (overlay is not null) overlay.Reading = on;
-        rail.SetSummary(!on ? "Tắt" : browserMode ? selectedVoice : "Piper", browserMode ? "Theo khoảng câu" : $"Video {rate:0.##}×", overlay is not null);
+        rail.SetSummary(!on ? "Tắt" : browserMode ? VoiceLabel() : "Piper", browserMode ? "Theo khoảng câu" : $"Video {rate:0.##}×", overlay is not null);
     }
 
     // The current entry's usage label: its reading state, coloured like the history's.
@@ -492,7 +502,7 @@ public sealed class VideoWindow : Window
             if (trackMode && browserBackend is { } youtube)
             {
                 status.Text = "Đang dịch trước phụ đề YouTube bằng OPUS-MT • VieNeu-TTS trên máy…";
-                backend = new BrowserTrackPreparation(youtube.Translate, youtube.Audio, () => selectedVoice);
+                backend = new BrowserTrackPreparation(youtube.Translate, youtube.Audio, () => effectiveVoice);
             }
             else if (trackMode) { status.Text = "Backend YouTube chưa sẵn sàng. Bấm Dịch video này trong tiện ích."; return; }
             else
@@ -504,6 +514,7 @@ public sealed class VideoWindow : Window
             if (closing) return;
             captions.Reset(); readingStates.Clear();
             engine = new VideoDubEngine(backend);
+            if (trackMode) engine.CurrentVoice = () => effectiveVoice;
             var current = engine;
             current.Status += _ => Ui(() => { if (engine == current) ShowProgress(current); });
             current.Caption += value =>
@@ -643,7 +654,18 @@ public sealed class VideoWindow : Window
         if (snapshot.Generation < browserGeneration) return;
         bool reset = changed || snapshot.Generation != browserGeneration || snapshot.Seeking;
         browser = snapshot; lastBrowser.Restart();
-        if (changed) { browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video " + BrowserSites.Name(browserId); }
+        if (changed)
+        {
+            browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video " + BrowserSites.Name(browserId);
+            speakerGender.Reset(); UpdateEffectiveVoice();
+        }
+        if (snapshot.Pitch is { Length: > 0 } pitch && speakerGender.Add(pitch))
+        {
+            UpdateEffectiveVoice();
+            Diagnostics.Mark("voice_gender", detail: new { female = speakerGender.Female, hz = speakerGender.MedianHz, snapshot.Position });
+            if (selectedVoice == AutoVoice)
+                status.Text = $"Tự động: người nói giọng {(speakerGender.Female == true ? "nữ" : "nam")} • đọc bằng {effectiveVoice}";
+        }
         if (reset)
         {
             if (changed || snapshot.Generation != browserGeneration) lastLiveCue = 0;
@@ -713,7 +735,7 @@ public sealed class VideoWindow : Window
                     long revision = Interlocked.Read(ref browserRevision);
                     Ui(() => { if (revision == browserRevision && browserSession != Guid.Empty) status.Text = text; });
                 },
-                () => (string?)youtubeVoice.SelectedItem ?? VieNeuReadbackAudio.DefaultVoice);
+                () => effectiveVoice);
         }
         catch (Exception ex)
         {
