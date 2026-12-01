@@ -22,9 +22,13 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     private bool disposed;
     private long playbackRevision;
     public bool Reading { get; private set; } = true;
-    // The voice upcoming cues should use. Audio prepared with another voice (the speaker changed
-    // after it was made) is dropped and made again; the cue already playing or due now is kept.
+    // The voice upcoming cues should use. Audio made with another voice (the speaker changed after
+    // it was made) is made again, nearest first, but the old audio stays and is read if the new one
+    // is not ready in time: a voice change never costs a sentence. Cues due within RevoiceLead
+    // seconds keep their audio, since a new one could not be ready before they start.
     public Func<string?>? CurrentVoice { get; set; }
+    internal const double RevoiceLead = 5;
+    private readonly ConcurrentDictionary<string, bool> revoiceFailed = new(); // "cue|voice", tried once.
     public int Revoiced { get; private set; }
     public int ReadyCount => prepared.Count;
     public int CueCount => cues.Count;
@@ -45,7 +49,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         Interrupt("Đã hủy • đổi nguồn");
         epoch.Cancel(); epoch.Dispose(); epoch = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         cues = source.OrderBy(x => x.Start).ToArray(); prepared.Clear(); preparationErrors.Clear();
-        attempted.Clear(); announced.Clear(); errors.Clear(); translations.Clear(); translationErrors.Clear();
+        attempted.Clear(); announced.Clear(); errors.Clear(); translations.Clear(); translationErrors.Clear(); revoiceFailed.Clear();
         Diagnostics.Mark("video_load", detail: new { count = cues.Count });
     }
     public void SetReading(bool enabled)
@@ -62,7 +66,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             Interrupt("Đã hủy • tua video");
             epoch.Cancel(); epoch.Dispose(); epoch = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             attempted.Clear(); announced.Clear(); errors.Clear();
-            preparationErrors.Clear(); translationErrors.Clear();
+            preparationErrors.Clear(); translationErrors.Clear(); revoiceFailed.Clear();
             Diagnostics.Mark("video_seek", detail: new { position });
         }
         if (!playing || rate != lastRate)
@@ -77,16 +81,11 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         var window = cues.Where(x => x.End > position && x.Start <= position + 45).Take(8).ToArray();
         var keep = window.Select(x => x.Id).ToHashSet();
         foreach (var id in prepared.Keys.Where(x => !keep.Contains(x))) prepared.TryRemove(id, out _);
-        if (CurrentVoice?.Invoke() is string voice)
-        {
-            foreach (var stale in prepared.Values.Where(x => x.Voice is not null && x.Voice != voice
-                && x.Cue.Start > position && x.Cue.Id != active?.Id).ToArray())
-            {
-                if (!prepared.TryRemove(stale.Cue.Id, out _)) continue;
-                Revoiced++;
-                Diagnostics.Mark("video_revoice", stale.Cue.Id, new { from = stale.Voice, to = voice });
-            }
-        }
+        var redo = CurrentVoice?.Invoke() is string voice
+            ? window.Where(x => x.Start >= position + RevoiceLead && prepared.TryGetValue(x.Id, out var made)
+                && made.Voice is not null && made.Voice != voice && !revoiceFailed.ContainsKey(x.Id + "|" + voice))
+                .Select(x => x.Id).ToHashSet()
+            : [];
         if (backend is IStagedVideoPreparation staged && translateTask.IsCompleted)
         {
             // Translation and speech run in separate workers: translate nearest-first to the end of
@@ -95,10 +94,11 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
                 .Take(4).ToArray();
             if (ahead.Length > 0) translateTask = TranslateAheadAsync(staged, ahead, epoch.Token);
         }
-        if (prepareTask.IsCompleted && window.Any(x => !prepared.ContainsKey(x.Id) && !preparationErrors.ContainsKey(x.Id) && Translated(x)))
+        if (prepareTask.IsCompleted && (redo.Count > 0
+            || window.Any(x => !prepared.ContainsKey(x.Id) && !preparationErrors.ContainsKey(x.Id) && Translated(x))))
         {
             var token = epoch.Token;
-            prepareTask = PrepareAsync(window, token);
+            prepareTask = PrepareAsync(window, redo, token);
         }
         foreach (var cue in cues.Where(x => x.End <= position && x.End > position - 2 && !attempted.Contains(x.Id)))
         {
@@ -134,12 +134,15 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     private string TranslatedStatus() => backend is IStagedVideoPreparation ? $" • đã dịch trước {translations.Count}/{cues.Count}" : "";
     private double PlaybackBoundary(SubtitleCue cue) => Math.Min(cue.End,
         cues.Where(x => x.Start > cue.Start).Select(x => x.Start).DefaultIfEmpty(cue.End).Min());
-    private async Task PrepareAsync(SubtitleCue[] window, CancellationToken token)
+    private async Task PrepareAsync(SubtitleCue[] window, HashSet<string> redo, CancellationToken token)
     {
         foreach (var cue in window)
         {
             if (token.IsCancellationRequested) return;
-            if (prepared.ContainsKey(cue.Id) || preparationErrors.ContainsKey(cue.Id) || !Translated(cue)) continue;
+            bool again = redo.Contains(cue.Id);
+            if (prepared.ContainsKey(cue.Id) && !again || preparationErrors.ContainsKey(cue.Id) || !Translated(cue)) continue;
+            // A cue that started playing meanwhile keeps the audio it is reading.
+            if (again && (attempted.Contains(cue.Id) || active?.Id == cue.Id)) continue;
             try
             {
                 PreparedCue result;
@@ -150,9 +153,23 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
                     result = await staged.PrepareAsync(cue, vietnamese, token).ConfigureAwait(false);
                 }
                 else result = await backend.PrepareAsync(cue, token).ConfigureAwait(false);
-                if (!token.IsCancellationRequested) { prepared[cue.Id] = result; Prepared?.Invoke(result); }
+                if (token.IsCancellationRequested) return;
+                // Swap in the new voice only if the cue has not started reading the old audio.
+                if (again && (attempted.Contains(cue.Id) || active?.Id == cue.Id)) continue;
+                if (again && prepared.TryGetValue(cue.Id, out var old))
+                {
+                    Revoiced++;
+                    Diagnostics.Mark("video_revoice", cue.Id, new { from = old.Voice, to = result.Voice });
+                }
+                prepared[cue.Id] = result; Prepared?.Invoke(result);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            // A failed re-voice keeps the old audio; only a cue with no audio reports an error.
+            catch (Exception ex) when (again)
+            {
+                if (CurrentVoice?.Invoke() is string failedVoice) revoiceFailed[cue.Id + "|" + failedVoice] = true;
+                Diagnostics.Mark("video_revoice_failed", cue.Id, new { error = ex.GetType().Name });
+            }
             catch (Exception ex) { if (!token.IsCancellationRequested) preparationErrors[cue.Id] = ex is UserMessageException ? ex.Message : "Kiểm tra model/runtime trên máy"; }
         }
     }
