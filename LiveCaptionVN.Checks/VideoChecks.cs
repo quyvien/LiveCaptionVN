@@ -168,25 +168,30 @@ internal static class VideoChecks
         gender.Reset();
         check(gender.Female is null && gender.MedianHz is null, "A new video starts with no voice decision");
 
-        // Audio prepared with the old voice is made again after the speaker changes; the cue due now is kept.
+        // After the speaker changes, upcoming audio is made again with the new voice. The old audio stays
+        // until the new one is ready (a voice change never skips a sentence), and cues due within
+        // RevoiceLead seconds keep their audio.
         string speaker = VieNeuReadbackAudio.DefaultVoice;
         var voicedBackend = new VoicedBackend { Voice = () => speaker };
         var revoice = new VideoDubEngine(voicedBackend) { CurrentVoice = () => speaker };
-        revoice.Load([new("a", 1, 2, "One."), new("b", 3, 4, "Two."), new("c", 5, 6, "Three.")]);
-        async Task Settle(double position)
-        {
-            for (int i = 0; i < 200 && revoice.ReadyCount < 3 - (position >= 2 ? 1 : 0); i++)
-            { revoice.Tick(position, false, 1); await Task.Delay(10); }
-        }
-        await Settle(0);
-        check(revoice.ReadyCount == 3 && voicedBackend.Made.All(x => x.Voice == VieNeuReadbackAudio.DefaultVoice), "Track cues are first prepared with the current voice");
+        revoice.Load([new("a", 1, 2, "One."), new("d", 3, 4, "Soon."), new("b", 8, 9, "Two."), new("c", 12, 13, "Three.")]);
+        for (int i = 0; i < 200 && revoice.ReadyCount < 4; i++) { revoice.Tick(0, false, 1); await Task.Delay(10); }
+        check(revoice.ReadyCount == 4 && voicedBackend.Made.All(x => x.Voice == VieNeuReadbackAudio.DefaultVoice), "Track cues are first prepared with the current voice");
+        voicedBackend.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         speaker = VieNeuReadbackAudio.FemaleVoice;
-        revoice.Tick(1.5, false, 1);
-        check(revoice.Revoiced == 2, "Switching voice drops the upcoming cues made with the old voice but keeps the cue due now");
-        for (int i = 0; i < 200 && revoice.ReadyCount < 3; i++) { revoice.Tick(1.5, false, 1); await Task.Delay(10); }
-        check(voicedBackend.Made.Where(x => x.Id is "b" or "c").GroupBy(x => x.Id).All(g => g.Last().Voice == VieNeuReadbackAudio.FemaleVoice)
-            && voicedBackend.Made.Count(x => x.Id == "a") == 1,
-            "Upcoming cues are made again with the new voice");
+        for (int i = 0; i < 5; i++) { revoice.Tick(1.5, false, 1); await Task.Delay(10); }
+        check(revoice.ReadyCount == 4 && revoice.Revoiced == 0, "While the new voice is being made, the old audio stays ready to read");
+        voicedBackend.Gate.TrySetResult();
+        for (int i = 0; i < 200 && revoice.Revoiced < 2; i++) { revoice.Tick(1.5, false, 1); await Task.Delay(10); }
+        var lastVoice = voicedBackend.Made.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.Last().Voice);
+        check(revoice.Revoiced == 2 && lastVoice["b"] == VieNeuReadbackAudio.FemaleVoice && lastVoice["c"] == VieNeuReadbackAudio.FemaleVoice
+            && voicedBackend.Made.Count(x => x.Id is "a" or "d") == 2,
+            "Cues 5 s or more ahead are made again with the new voice; the cue due now and the next one within 5 s keep theirs");
+        voicedBackend.FailFor = VieNeuReadbackAudio.DefaultVoice; voicedBackend.Gate = null;
+        speaker = VieNeuReadbackAudio.DefaultVoice;
+        for (int i = 0; i < 30; i++) { revoice.Tick(1.5, false, 1); await Task.Delay(10); }
+        check(revoice.ReadyCount == 4 && revoice.Revoiced == 2 && voicedBackend.Failures == 2,
+            "A failed re-voice keeps the old audio, reports no preparation error and is not retried every tick");
         await revoice.DisposeAsync();
         check(BrowserBridge.IsValid(new("netflix-81234567", 1, false, 1, false)) && BrowserBridge.IsValid(new("coursera-AbC12", 1, false, 1, false))
             && BrowserSites.Name("netflix-81234567") == "Netflix" && BrowserSites.Name("udemy-1234567") == "Udemy"
@@ -247,11 +252,16 @@ internal static class VideoChecks
         public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token) => Task.FromResult("VI " + cue.English);
         public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
             => await PrepareAsync(cue, await TranslateAsync(cue, token), token);
-        public Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
+        public TaskCompletionSource? Gate;
+        public string? FailFor;
+        public int Failures;
+        public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
         {
             string voice = Voice();
+            if (Gate is { } gate) await gate.Task.WaitAsync(token);
+            if (voice == FailFor) { Interlocked.Increment(ref Failures); throw new InvalidOperationException("synthesis failed"); }
             Made.Enqueue((cue.Id, voice));
-            return Task.FromResult(new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese), voice));
+            return new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese), voice);
         }
         public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
         public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
