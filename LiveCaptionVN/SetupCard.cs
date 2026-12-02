@@ -34,15 +34,28 @@ internal sealed class SetupCard : Border
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = pack == SetupPack.YouTube ? "Cần cài gói YouTube" : "Cần cài gói Nghe trực tiếp",
+            Text = pack switch
+            {
+                SetupPack.YouTube => "Cần cài gói YouTube",
+                SetupPack.Multilingual => "Cần cài gói nghe nhiều ngôn ngữ",
+                _ => "Cần cài gói Nghe trực tiếp"
+            },
             FontFamily = Theme.Font("CaptionFont"), FontSize = 17, FontWeight = FontWeights.SemiBold,
         });
-        noteText.Text = pack == SetupPack.YouTube
-            ? "Giọng đọc tiếng Việt và mô hình dịch chạy trên máy. Tải khoảng 1,3 GB, cần khoảng 3 GB trống."
-            : "Nhận dạng giọng nói và dịch chạy trên máy, không gửi âm thanh đi đâu. Tải khoảng 2,7 GB (thêm khoảng 1 GB nếu chưa cài gói YouTube), cần khoảng 6 GB trống.";
+        noteText.Text = pack switch
+        {
+            SetupPack.YouTube => "Giọng đọc tiếng Việt và mô hình dịch chạy trên máy. Tải khoảng 1,3 GB, cần khoảng 3 GB trống.",
+            SetupPack.Multilingual => "Nghe tiếng Nhật, Hàn, Trung và các tiếng khác cần Whisper đa ngôn ngữ (khoảng 470 MB), chạy trên máy. Nếu chưa có gói Nghe trực tiếp, app cài luôn gói đó (thêm khoảng 2,7 GB).",
+            _ => "Nhận dạng giọng nói và dịch chạy trên máy, không gửi âm thanh đi đâu. Tải khoảng 2,7 GB (thêm khoảng 1 GB nếu chưa cài gói YouTube), cần khoảng 6 GB trống."
+        };
         stack.Children.Add(noteText);
         // Licences as stated in each model card (models/*/README.md).
-        licenceText.Text = pack == SetupPack.Live ? "NLLB-200: chỉ dùng phi thương mại (CC-BY-NC-4.0)" : "Opus-MT, VieNeu-TTS, MOSS Audio Tokenizer: giấy phép Apache-2.0";
+        licenceText.Text = pack switch
+        {
+            SetupPack.YouTube => "Opus-MT, VieNeu-TTS, MOSS Audio Tokenizer: giấy phép Apache-2.0",
+            SetupPack.Multilingual => "Whisper: giấy phép MIT • NLLB-200: chỉ dùng phi thương mại (CC-BY-NC-4.0)",
+            _ => "NLLB-200: chỉ dùng phi thương mại (CC-BY-NC-4.0)"
+        };
         stack.Children.Add(licenceText);
         stack.Children.Add(stepText); stack.Children.Add(bar); stack.Children.Add(errorText);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };

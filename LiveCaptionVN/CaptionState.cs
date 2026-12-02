@@ -17,14 +17,14 @@ public sealed class CaptionState
 {
     private readonly HashSet<string> finalized = [];
     public ObservableCollection<CaptionLine> History { get; } = [];
-    public string English { get; private set; } = "Phụ đề tiếng Anh sẽ xuất hiện ở đây.";
+    public string English { get; private set; } = "Phụ đề gốc sẽ xuất hiện ở đây.";
     public string Vietnamese { get; private set; } = "Bản dịch tiếng Việt sẽ xuất hiện ở đây.";
     public bool IsFinal { get; private set; }
 
     public void Reset()
     {
         finalized.Clear(); History.Clear();
-        English = "Đang chờ lời nói tiếng Anh…";
+        English = "Đang chờ lời nói…";
         Vietnamese = "Đang chờ bản dịch…";
         IsFinal = false;
     }

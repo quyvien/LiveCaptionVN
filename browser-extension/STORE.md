@@ -7,7 +7,7 @@ Privacy policy: đăng `PRIVACY.md` ở một URL công khai và dán URL đó v
 
 ## Mô tả ngắn (≤132 ký tự)
 
-Gửi phụ đề tiếng Anh của YouTube, Netflix, Udemy, Coursera tới app LiveCaptionVN trên máy để dịch và đọc tiếng Việt.
+Gửi phụ đề (Anh, Nhật, Hàn, Trung…) của YouTube, Netflix, Udemy, Coursera tới app LiveCaptionVN trên máy để dịch và đọc tiếng Việt.
 
 ## Mô tả chi tiết (Tiếng Việt)
 
@@ -17,11 +17,11 @@ Dùng được trên YouTube, Netflix, Udemy (cả Udemy Business) và Coursera.
 
 Cách dùng:
 1. Mở LiveCaptionVN, chọn "YouTube & web" ở thanh bên và chép mã ghép nối.
-2. Mở một video, bật phụ đề tiếng Anh trên trình phát.
+2. Mở một video, bật phụ đề (Anh, Nhật, Hàn, Trung…) trên trình phát.
 3. Bấm biểu tượng tiện ích, dán mã ghép nối, bấm "Dịch video này".
 
 Tiện ích làm gì:
-- Đọc phụ đề tiếng Anh mà trình phát của trang đã tải sẵn cho video, hoặc phụ đề đang hiện trên màn hình (không gửi thêm yêu cầu nào tới trang).
+- Đọc phụ đề mà trình phát của trang đã tải sẵn cho video, hoặc phụ đề đang hiện trên màn hình (không gửi thêm yêu cầu nào tới trang).
 - Đọc vị trí phát, trạng thái tạm dừng và tốc độ phát của video.
 - Gửi các dữ liệu đó tới app LiveCaptionVN trên chính máy bạn (127.0.0.1:18765) kèm mã ghép nối.
 - Nghe âm thanh của tab video đang dịch (tab không phát ra loa) chỉ để đo cao độ giọng, giúp app chọn giọng đọc nam hay nữ. Âm thanh không được ghi, lưu hay gửi đi.
@@ -38,11 +38,11 @@ Works on YouTube, Netflix, Udemy (including Udemy Business) and Coursera.
 
 How to use:
 1. Open LiveCaptionVN, choose "YouTube & web" in the side rail and copy the pairing code.
-2. Open a video and turn on English subtitles in the player.
+2. Open a video and turn on subtitles in the player (English, Japanese, Korean, Chinese…).
 3. Click the extension icon, paste the pairing code, and click "Dịch video này" (Translate this video).
 
 What it does:
-- Reads the English caption track the site's player has already downloaded, or the captions shown on screen (it makes no extra requests to the site).
+- Reads the caption track the site's player has already downloaded, or the captions shown on screen (it makes no extra requests to the site).
 - Reads the video's playback position, paused state and playback speed.
 - Sends that data to the LiveCaptionVN app on your own computer (127.0.0.1:18765) together with the pairing code.
 - Listens to the paired video tab (which then stays silent) only to measure the speaking pitch, so the app can read with a male or female voice. The audio is never recorded, stored or sent.
@@ -53,9 +53,9 @@ LiveCaptionVN is a personal, non-commercial project.
 
 ## Single purpose / Mục đích duy nhất
 
-EN: Send the English captions and playback position of the video in the current tab (YouTube, Netflix, Udemy or Coursera) to the user's own LiveCaptionVN desktop app so it can show and speak a Vietnamese translation.
+EN: Send the captions and playback position of the video in the current tab (YouTube, Netflix, Udemy or Coursera) to the user's own LiveCaptionVN desktop app so it can show and speak a Vietnamese translation.
 
-VI: Gửi phụ đề tiếng Anh và vị trí phát của video trong tab hiện tại (YouTube, Netflix, Udemy hoặc Coursera) tới app LiveCaptionVN trên máy người dùng để app hiển thị và đọc bản dịch tiếng Việt.
+VI: Gửi phụ đề và vị trí phát của video trong tab hiện tại (YouTube, Netflix, Udemy hoặc Coursera) tới app LiveCaptionVN trên máy người dùng để app hiển thị và đọc bản dịch tiếng Việt.
 
 ## Permission justifications
 

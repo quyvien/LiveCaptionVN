@@ -46,7 +46,7 @@ internal sealed class GoogleVideoBackend(string project, HttpClient http,
         }
         html.Append(WebUtility.HtmlEncode(cue.English[cursor..]));
         using var response = await PostAsync($"https://translation.googleapis.com/v3/{parent}:translateText",
-            new { sourceLanguageCode = "en", targetLanguageCode = "vi", mimeType = "text/html",
+            new { sourceLanguageCode = SourceLanguages.Find(cue.Language)?.Google ?? (SourceLanguages.Selected == SourceLanguages.Auto ? null : SourceLanguages.Resolve(null, cue.English).Google), targetLanguageCode = "vi", mimeType = "text/html",
                 contents = new[] { html.ToString() }, model = $"{parent}/models/general/nmt" }, "Cloud Translation", token).ConfigureAwait(false);
         var text = WebUtility.HtmlDecode(Regex.Replace(
             response.RootElement.GetProperty("translations")[0].GetProperty("translatedText").GetString() ?? "", "<[^>]+>", "")).Trim();

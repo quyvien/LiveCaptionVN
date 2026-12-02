@@ -14,7 +14,7 @@ public sealed class VideoWindow : Window
 {
     public event Action? Fallback;
     private readonly MediaElement media = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Height = 300, Stretch = Stretch.Uniform };
-    private readonly TextBlock status = new() { Text = "Mở video và SRT tiếng Anh, hoặc kết nối YouTube.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6) };
+    private readonly TextBlock status = new() { Text = "Mở video và tệp SRT, hoặc kết nối YouTube.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6) };
     private readonly TextBlock sourceStatus = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6) };
     private readonly TextBlock english = new() { FontSize = 20, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock vietnamese = new() { FontSize = 24, Foreground = Brushes.DarkGreen, TextWrapping = TextWrapping.Wrap };
@@ -34,6 +34,8 @@ public sealed class VideoWindow : Window
     private bool playing, dragging, closing, allowClose, browserMode, manualSrt, trackMode;
     private double rate = 1, previousPosition;
     private string browserId = "";
+    private string? trackLanguage; // Language of the loaded browser track, when the player named it.
+    private static string Primary(string tag) => tag.Split('-', '_')[0];
     private BrowserSnapshot? browser;
     private readonly Stopwatch lastBrowser = new();
     private Guid browserSession;
@@ -114,6 +116,12 @@ public sealed class VideoWindow : Window
     private readonly TextBlock nowLabel = new();
     private string nowId = "";
     private System.Windows.Data.ListCollectionView? historyView;
+    private readonly ComboBox languageBox = new()
+    {
+        Width = 150, Margin = new Thickness(0, 0, 10, 0), DisplayMemberPath = "Value", SelectedValuePath = "Key",
+        ItemsSource = SourceLanguages.Choices,
+        ToolTip = "Ngôn ngữ của phụ đề gốc. Phụ đề của trình phát đã ghi ngôn ngữ thì app theo đó; Tự nhận diện đoán từ nội dung."
+    };
     private readonly ComboBox speeds = new() { Width = 92, ItemsSource = new[] { .5, .75, 1, 1.25, 1.5, 2 }, SelectedItem = 1d, ToolTip = "Tốc độ video", ItemStringFormat = "{0}×" };
     private readonly Button copy = new() { Content = "Chép mã" };
     private readonly Button muteButton = new() { Content = "Tắt giọng đọc" };
@@ -164,6 +172,15 @@ public sealed class VideoWindow : Window
         read.Checked += (_, _) => SyncVoice(); read.Unchecked += (_, _) => SyncVoice();
         stopSession.Style = Theme.Style("PrimaryButton"); stopSession.MinWidth = 112;
         stopSession.Click += (_, _) => _ = StopAsync();
+        languageBox.SelectedValue = SourceLanguages.Selected;
+        System.Windows.Automation.AutomationProperties.SetName(languageBox, "Ngôn ngữ phụ đề");
+        languageBox.SelectionChanged += (_, _) =>
+        {
+            if (languageBox.SelectedValue is not string code || code == SourceLanguages.Selected) return;
+            SourceLanguages.Selected = code;
+            RetranslateUntagged();
+        };
+
         barTools.Children.Add(youtubeVoice); barTools.Children.Add(speeds); barTools.Children.Add(read); barTools.Children.Add(muteButton); barTools.Children.Add(stopSession);
         barDock.Children.Add(barTools);
         var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -176,7 +193,13 @@ public sealed class VideoWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(progress, "Tiến độ dịch trước");
         status.Margin = new Thickness(0);
         progressRow.Children.Add(status); progressRow.Children.Add(progress);
-        heading.Children.Add(pageTitle); heading.Children.Add(sourceStatus); heading.Children.Add(progressRow);
+        // The subtitle language sits under the status, not with the bar's controls: at the 900 DIP minimum width
+        // the right-docked controls already take most of the bar.
+        var languageRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        languageRow.Children.Add(new TextBlock { Text = "Ngôn ngữ phụ đề", Style = Theme.Style("Note"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        languageBox.Margin = new Thickness(0);
+        languageRow.Children.Add(languageBox);
+        heading.Children.Add(pageTitle); heading.Children.Add(sourceStatus); heading.Children.Add(progressRow); heading.Children.Add(languageRow);
         barDock.Children.Add(heading);
         main.Children.Add(bar);
 
@@ -189,7 +212,7 @@ public sealed class VideoWindow : Window
         [
             "Cài tiện ích LiveCaptionVN, rồi tải lại tab video (YouTube, Netflix, Udemy hoặc Coursera).",
             "Chép mã bên dưới, mở tiện ích trên tab video, dán mã và bấm “Dịch video này”.",
-            "Bật phụ đề tiếng Anh (CC) trên trình phát. App sẽ dịch trước toàn bộ phụ đề của video."
+            "Bật phụ đề (CC) trên trình phát: tiếng Anh, Nhật, Hàn, Trung, Pháp, Đức, Tây Ban Nha, Nga, Thái hoặc Bồ Đào Nha. App sẽ dịch trước toàn bộ phụ đề của video."
         ];
         for (int i = 0; i < steps.Length; i++)
         {
@@ -240,7 +263,7 @@ public sealed class VideoWindow : Window
         emptyPlayer.Background = Theme.Brush("Panel"); emptyPlayer.Padding = new Thickness(24, 22, 24, 22);
         var emptyText = new StackPanel();
         emptyText.Children.Add(new TextBlock { Text = "Chưa mở video", FontFamily = Theme.Font("CaptionFont"), FontSize = 17, FontWeight = FontWeights.SemiBold });
-        emptyText.Children.Add(new TextBlock { Text = "Mở một video trong máy; app tự nhận tệp SRT tiếng Anh cùng tên, chuẩn bị bản dịch và giọng đọc trước khi phát.", Style = Theme.Style("Note"), Margin = new Thickness(0, 4, 0, 14), MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Left });
+        emptyText.Children.Add(new TextBlock { Text = "Mở một video trong máy; app tự nhận tệp SRT cùng tên, chuẩn bị bản dịch và giọng đọc trước khi phát.", Style = Theme.Style("Note"), Margin = new Thickness(0, 4, 0, 14), MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Left });
         var openFirst = new Button { Content = "Mở video trong máy", Style = Theme.Style("PrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left };
         openFirst.Click += (_, _) => OpenVideo();
         emptyText.Children.Add(openFirst);
@@ -256,7 +279,7 @@ public sealed class VideoWindow : Window
             b.Click += (_, _) => action(); transport.Children.Add(b); return b;
         }
         Action("Mở video trong máy", OpenVideo);
-        Action("Mở SRT tiếng Anh", OpenSrt);
+        Action("Mở SRT", OpenSrt);
         prepareButton = Action("Chuẩn bị", () => _ = PrepareSafelyAsync());
         playButton = Action("Bắt đầu / tiếp tục", () => _ = PlayAsync(), primary: true);
         Action("Tạm dừng", Pause);
@@ -411,7 +434,7 @@ public sealed class VideoWindow : Window
             LoadSource([]);
             pair.Visibility = Visibility.Collapsed;
             sourceStatus.Text = "Chưa mở video";
-            status.Text = "Mở video trong máy; app tự nhận SRT cùng tên, hoặc mở SRT tiếng Anh.";
+            status.Text = "Mở video trong máy; app tự nhận SRT cùng tên, hoặc mở tệp SRT.";
         }
         ApplyMode();
     }
@@ -468,7 +491,7 @@ public sealed class VideoWindow : Window
     }
     private void OpenSrt()
     {
-        var dialog = new OpenFileDialog { Filter = "Phụ đề tiếng Anh|*.srt" };
+        var dialog = new OpenFileDialog { Filter = "Phụ đề SRT|*.srt" };
         if (dialog.ShowDialog(this) == true) LoadSrt(dialog.FileName);
     }
     private void LoadSrt(string path)
@@ -489,6 +512,16 @@ public sealed class VideoWindow : Window
         ShowEntry(null); nowLabel.Text = "";
         engine?.Load(source); Tick(true);
         ApplyMode();
+    }
+    // Cues whose source named no language (SRT files, untagged tracks) were translated from the chosen language:
+    // after a change, drop their prepared translations and audio so they are translated again.
+    internal void RetranslateUntagged()
+    {
+        if (source.Count == 0 || source.All(cue => cue.Language is not null)) return;
+        bool track = trackMode;
+        LoadSource(source.ToList());
+        trackMode = track; ApplyMode();
+        status.Text = $"Đã đổi ngôn ngữ phụ đề sang {(SourceLanguages.Find(SourceLanguages.Selected)?.Phrase ?? SourceLanguages.AutoName.ToLowerInvariant())} • dịch lại từ vị trí hiện tại.";
     }
     internal async Task PrepareSafelyAsync()
     {
@@ -673,14 +706,22 @@ public sealed class VideoWindow : Window
             browserGeneration = snapshot.Generation;
         }
         Tick(reset || Math.Abs(snapshot.Position - expected) > .6);
-        if (!manualSrt && snapshot.Captions is { Length: > 0 } track) LoadTrack(track);
+        if (!manualSrt && snapshot.Captions is { Length: > 0 } track) LoadTrack(track, snapshot.CaptionLanguage);
+        // The viewer switched to subtitles in another language and no file for them has arrived: leave the old
+        // track and translate the captions on screen until a full track in the new language comes.
+        if (trackMode && !manualSrt && trackLanguage is not null && snapshot.CaptionLanguage is { } shown
+            && !string.Equals(Primary(trackLanguage), Primary(shown), StringComparison.OrdinalIgnoreCase))
+        {
+            ResetBrowserCaptions(); LoadSource([]);
+            status.Text = $"Đã đổi phụ đề sang {SourceLanguages.Find(shown)?.Phrase ?? shown} • dịch phụ đề đang hiện cho tới khi có bản đầy đủ.";
+        }
         if (manualSrt) return;
         if (reconnected && status.Text.StartsWith("Mất cập nhật", StringComparison.Ordinal)) status.Text = "";
         sourceStatus.Text = $"Video {BrowserSites.Name(browserId)} • " + (snapshot.CaptionStatus switch
         {
-            "enable" => $"Bật phụ đề tiếng Anh trên {BrowserSites.Name(browserId)}",
-            "unavailable" => "Video không có phụ đề tiếng Anh",
-            "active" => "Đang nhận phụ đề",
+            "enable" => $"Bật phụ đề (CC) trên {BrowserSites.Name(browserId)}: tiếng Anh, Nhật, Hàn, Trung…",
+            "unavailable" => "Video không có phụ đề bằng ngôn ngữ app dịch được",
+            "active" => "Đang nhận phụ đề" + (SourceLanguages.Find(snapshot.CaptionLanguage) is { } heard ? " " + heard.Phrase : ""),
             _ => "Đang chờ phụ đề"
         });
         if (trackMode)
@@ -693,7 +734,7 @@ public sealed class VideoWindow : Window
         foreach (var cue in snapshot.LiveCaptions)
         {
             var item = new SubtitleCue($"{browserSession:N}-{browserGeneration}-{cue.Id}", cue.Start ?? cue.Observed,
-                cue.End ?? cue.Observed, cue.Text);
+                cue.End ?? cue.Observed, cue.Text, cue.Language ?? snapshot.CaptionLanguage);
             bool duplicate = cue.Id <= lastLiveCue;
             Diagnostics.Mark("youtube_cc_received", item.Id, new { videoId = snapshot.VideoId,
                 snapshot.Position, snapshot.Rate, cue.Observed, cue.Start, cue.End, cue.ObservedAgeMs, duplicate });
@@ -704,12 +745,12 @@ public sealed class VideoWindow : Window
             browserDub?.Add(item, DateTimeOffset.UtcNow, continues);
         }
     }
-    private void LoadTrack(BrowserCue[] pieces)
+    private void LoadTrack(BrowserCue[] pieces, string? language)
     {
-        var cues = YouTubeTrack.ToCues(pieces, $"{browserSession:N}-{browserId}");
+        var cues = YouTubeTrack.ToCues(pieces, $"{browserSession:N}-{browserId}").Select(cue => cue with { Language = language }).ToList();
         if (cues.Count == 0) return;
         ResetBrowserCaptions();
-        LoadSource(cues); trackMode = true;
+        LoadSource(cues); trackMode = true; trackLanguage = language;
         Diagnostics.Mark("youtube_track_loaded", detail: new { pieces = pieces.Length, cues = cues.Count });
         status.Text = $"Đã nhận {cues.Count} câu phụ đề {BrowserSites.Name(browserId)} • đang dịch trước";
         _ = PrepareSafelyAsync();

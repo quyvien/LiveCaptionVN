@@ -2,9 +2,10 @@ using System.Threading.Channels;
 
 namespace LiveCaptionVN;
 
-public sealed class LocalSession(LocalModels? configuredModels = null) : CaptionSession
+public sealed class LocalSession(LocalModels? configuredModels = null, string? sourceLanguage = null) : CaptionSession
 {
     private readonly LocalModels models = configuredModels ?? LocalModels.Discover();
+    private readonly string language = sourceLanguage ?? SourceLanguages.Selected;
     private readonly CancellationTokenSource cancellation = new();
     private readonly LocalSegmenter segmenter = new();
     private readonly LocalSpeechEngine speech = new();
@@ -27,9 +28,9 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     public override async Task StartAsync()
     {
         models.Validate();
-        Describe("Đang nạp Whisper và NLLB-200 trên CPU; không cần khóa API…");
+        Describe((LocalSpeechEngine.NeedsMultilingual(language) ? "Đang nạp Whisper đa ngôn ngữ" : "Đang nạp Whisper") + " và NLLB-200 trên CPU; không cần khóa API…");
         var translation = worker = new LocalWorker(models, LocalWorkerMode.LiveTranslation);
-        await Task.WhenAll(Task.Run(() => speech.Load(models), cancellation.Token), translation.StartAsync(cancellation.Token)).ConfigureAwait(false);
+        await Task.WhenAll(Task.Run(() => speech.Load(models, language), cancellation.Token), translation.StartAsync(cancellation.Token)).ConfigureAwait(false);
         cancellation.Token.ThrowIfCancellationRequested();
         segmenter.Segment += OnSegment;
         inference = Task.Run(() => ProcessChunksAsync(translation));
@@ -55,19 +56,29 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
     {
         using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
         var token = pipeline.Token;
-        var recognized = Channel.CreateBounded<(string Id, string English)>(new BoundedChannelOptions(1)
+        var recognized = Channel.CreateBounded<(string Id, Transcript Heard)>(new BoundedChannelOptions(1)
         {
             SingleReader = true, SingleWriter = true
         });
         var recognition = RecognizeAsync();
         try
         {
-            await foreach (var (id, english) in recognized.Reader.ReadAllAsync(token).ConfigureAwait(false))
+            await foreach (var (id, heard) in recognized.Reader.ReadAllAsync(token).ConfigureAwait(false))
             {
                 token.ThrowIfCancellationRequested();
+                string english = heard.Text;
                 Emit(new(id, english, "", false));
+                // Auto-detection can hear Vietnamese (nothing to translate) or a language outside the list.
+                if (SourceLanguages.IsVietnamese(heard.Language)) { Emit(new(id, english, english, true)); continue; }
+                // Guess from the text only when Whisper named no language: a language it did name stays unsupported.
+                var source = heard.Language is null ? SourceLanguages.Guess(english) : SourceLanguages.Find(heard.Language);
+                if (source is null)
+                {
+                    Emit(new(id, english, $"(Chưa hỗ trợ dịch ngôn ngữ “{heard.Language}”.)", true));
+                    continue;
+                }
                 Diagnostics.Mark("translation_request", id);
-                using var translated = await translation.RequestAsync("translate", english, token).ConfigureAwait(false);
+                using var translated = await translation.RequestAsync("translate", english, token, source: source.Nllb).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 string vietnamese = translated.RootElement.GetProperty("text").GetString() ?? "";
                 Diagnostics.Mark("translation_ready", id);
@@ -93,10 +104,10 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
                 {
                     token.ThrowIfCancellationRequested();
                     Diagnostics.Mark("asr_request", chunk.Id);
-                    string english = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
-                    if (string.IsNullOrWhiteSpace(english)) continue;
+                    var heard = await speech.TranscribeAsync(chunk.Samples, token).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(heard.Text)) continue;
                     Diagnostics.Mark("asr_final", chunk.Id);
-                    await recognized.Writer.WriteAsync((chunk.Id, english), token).ConfigureAwait(false);
+                    await recognized.Writer.WriteAsync((chunk.Id, heard), token).ConfigureAwait(false);
                 }
                 recognized.Writer.TryComplete();
             }
@@ -114,7 +125,9 @@ public sealed class LocalSession(LocalModels? configuredModels = null) : Caption
         audio = new LoopbackAudio();
         audio.Level += Meter; audio.Failed += ReportFailure; audio.Pcm += OnPcm;
         string source = await audio.StartAsync(exclude).ConfigureAwait(false);
-        Describe(source + " • Whisper base.en → NLLB eng_Latn/vie_Latn • trên máy");
+        var chosen = SourceLanguages.Find(language);
+        Describe(source + (chosen?.IsEnglish == true ? " • Whisper base.en → NLLB eng_Latn/vie_Latn"
+            : $" • Whisper small ({chosen?.Name ?? SourceLanguages.AutoName}) → NLLB → vie_Latn") + " • trên máy");
     }
     private void OnPcm(byte[] pcm) { if (!firstPcm) { firstPcm = true; Diagnostics.Mark("pcm_first"); } if (Volatile.Read(ref stopRequested) == 0) segmenter.Accept(pcm); }
     private async Task StopAudioAsync()

@@ -17,6 +17,10 @@ def reply(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
 
 
+# Mirrors SourceLanguages.All in the app (NLLB codes).
+SOURCES = {"eng_Latn", "jpn_Jpan", "kor_Hang", "zho_Hans", "fra_Latn", "deu_Latn", "spa_Latn", "rus_Cyrl", "tha_Thai", "por_Latn"}
+
+
 def load_translation(root):
     import torch
     from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
@@ -30,7 +34,8 @@ def load_translation(root):
     model = torch.ao.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
     target_language = tokenizer.convert_tokens_to_ids("vie_Latn")
 
-    def translate(text):
+    def translate(text, src="eng_Latn"):
+        tokenizer.src_lang = src
         inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=256)
         # Greedy decoding: ~30% faster than 3 beams on CPU with near-identical subtitles.
         budget = min(256, max(24, inputs.input_ids.shape[1] * 3 + 12))
@@ -39,7 +44,16 @@ def load_translation(root):
                                     max_new_tokens=budget, num_beams=1)
         return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
 
-    return lambda text: {"text": translate_subtitle(text, translate)}
+    def run(text, request):
+        src = request.get("src") or "eng_Latn"
+        if src not in SOURCES:
+            raise ValueError("Unsupported source language.")
+        if src == "eng_Latn":
+            return {"text": translate_subtitle(text, translate)}
+        # The subtitle clean-up rules are written for English; other languages go to NLLB as they are.
+        return {"text": translate(" ".join(text.split()), src)}
+
+    return run
 
 
 def load_synthesis(root):
@@ -47,7 +61,7 @@ def load_synthesis(root):
 
     voice = PiperVoice.load(str(root / "models" / "piper" / "vi_VN-vais1000-medium.onnx"))
 
-    def synthesize(text):
+    def synthesize(text, request=None):
         audio = io.BytesIO()
         with wave.open(audio, "wb") as output:
             voice.synthesize_wav(text, output)
@@ -66,7 +80,7 @@ try:
         started = time.perf_counter()
         try:
             request = json.loads(line)
-            result = handlers[request["op"]](request["text"].strip())
+            result = handlers[request["op"]](request["text"].strip(), request)
             reply({**result, "seconds": time.perf_counter() - started})
         except Exception:
             traceback.print_exc(file=sys.stderr)

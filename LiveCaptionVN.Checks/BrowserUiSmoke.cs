@@ -55,7 +55,7 @@ internal static class BrowserUiSmoke
                             SessionId: session, Generation: generation, LiveCaptions: cues));
                     await Send(new { sessionId = session, started = true });
                     await Sample("enable", 1, true);
-                    await Until(() => window.BrowserSourceStatus.Contains("Bật CC tiếng Anh"));
+                    await Until(() => window.BrowserSourceStatus.Contains("Bật phụ đề (CC)"));
                     await Sample("waiting", 1, true);
                     await Until(() => window.BrowserSourceStatus.Contains("Đang chờ phụ đề"));
                     var warmup = new BrowserLiveCue(1, "The captions are ready.", 3);

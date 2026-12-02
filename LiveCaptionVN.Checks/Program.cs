@@ -4,6 +4,9 @@ using System.Collections.Concurrent;
 using LiveCaptionVN;
 using NAudio.Wave;
 
+// Checks never read or change the language the user saved in the app; they start from the default (English).
+SourceLanguages.SettingPath = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-checks-language-" + Environment.ProcessId + ".txt");
+
 if (args.Contains("--browser-ui-smoke") || args.Contains("--browser-ui-local"))
 {
     BrowserUiSmoke.Run(args.Contains("--browser-ui-local"));
@@ -191,6 +194,7 @@ using (var converter = new MediaFoundationResampler(new RealtimeWaveProvider(liv
 await ReadbackChecks.RunAsync(Check);
 await ConfigurationChecks.RunAsync(Check);
 SetupChecks.Run(Check);
+LanguageChecks.Run(Check);
 await UpdateChecks.RunAsync(Check);
 await LocalChecks.RunAsync(Check);
 await VideoChecks.RunAsync(Check);

@@ -16,7 +16,7 @@ internal static class LocalSmoke
         await using var speech = new LocalSpeechEngine();
         await using var worker = new LocalWorker(models, LocalWorkerMode.LiveTranslation);
         await using var piper = new LocalWorker(models, LocalWorkerMode.Piper);
-        await Task.WhenAll(Task.Run(() => speech.Load(models), timeout.Token), worker.StartAsync(timeout.Token), piper.StartAsync(timeout.Token));
+        await Task.WhenAll(Task.Run(() => speech.Load(models, SourceLanguages.English.Code), timeout.Token), worker.StartAsync(timeout.Token), piper.StartAsync(timeout.Token));
         double loadSeconds = watch.Elapsed.TotalSeconds;
         using var reader = new WaveFileReader(samplePath);
         if (reader.WaveFormat.SampleRate != 16000 || reader.WaveFormat.BitsPerSample != 16 || reader.WaveFormat.Channels != 1)
@@ -26,7 +26,7 @@ internal static class LocalSmoke
         while ((count = reader.Read(block)) > 0) bytes.Write(block, 0, count);
         byte[] pcm = bytes.ToArray(); var samples = new float[pcm.Length / 2];
         for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToInt16(pcm, i * 2) / 32768f;
-        watch.Restart(); string english = await speech.TranscribeAsync(samples, timeout.Token);
+        watch.Restart(); string english = (await speech.TranscribeAsync(samples, timeout.Token)).Text;
         double asrSeconds = watch.Elapsed.TotalSeconds;
         if (string.IsNullOrWhiteSpace(english)) throw new Exception("Whisper returned empty text.");
         using var translation = await worker.RequestAsync("translate", english, timeout.Token);

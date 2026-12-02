@@ -11,7 +11,8 @@ internal static class GoogleVideoChecks
         using var handler = new FakeGoogle();
         using var http = new HttpClient(handler);
         var backend = new GoogleVideoBackend("fixture-project", http, _ => Task.FromResult("test-token"));
-        var cue = new SubtitleCue("demo", 1, 2, "Grace Hopper used Codex & Claude Code for 25% of API calls.");
+        // Tagged English, like a track the player names: the check must not depend on the saved language choice.
+        var cue = new SubtitleCue("demo", 1, 2, "Grace Hopper used Codex & Claude Code for 25% of API calls.", "en");
         string vi = await backend.TranslateAsync(cue, default);
         check(vi == "Grace Hopper dùng Codex & Claude Code cho 25% số lệnh API.",
             "Cloud NMT decodes HTML while preserving the marked names, number and term");

@@ -252,6 +252,16 @@ assert.equal(S.looksEnglish(['Hôm nay chúng ta sẽ học về mạng nơ-ron 
 assert.equal(S.looksEnglish(['Hoy vamos a aprender cómo funciona una red neuronal en la práctica diaria.']), false);
 assert.equal(S.looksEnglish(['Today we are going to learn how a neural network works and what it can do for you.']), true);
 assert.equal(S.looksEnglish(['Hello there']), null);
+assert.equal(S.guessLanguage(['今日はニューラルネットワークの仕組みを学びます。']), 'ja');
+assert.equal(S.guessLanguage(['오늘은 신경망이 어떻게 작동하는지 배워 보겠습니다.']), 'ko');
+assert.equal(S.guessLanguage(['今天我们来学习神经网络是如何工作的。']), 'zh');
+assert.equal(S.guessLanguage(['Сегодня мы узнаем, как работает нейронная сеть.']), 'ru');
+assert.equal(S.guessLanguage(['Hoy vamos a aprender cómo funciona una red neuronal en la práctica diaria y por qué es útil.']), 'es');
+assert.equal(S.guessLanguage(['Today we are going to learn how a neural network works and what it can do for you.']), 'en');
+assert.equal(S.guessLanguage(['Hôm nay chúng ta sẽ học về mạng nơ-ron và cách nó hoạt động trong thực tế nhé.']), 'vi');
+assert.equal(S.guessLanguage(['Hello there']), null);
+assert.equal(S.guessLanguage(['Vous êtes sûrs que le bateau est prêt ? Nous sommes à côté du dépôt et le vent est fort pour nous.']), 'fr');
+assert.ok(S.supported('ja') && S.supported('zh-Hans') && S.supported('pt-BR') && !S.supported('vi') && !S.supported('it'));
 assert.equal(S.tidy('- What money?\n- Don’t “pretend”.'), "What money? Don't \"pretend\".");
 assert.equal(S.tidy('It costs -5 dollars - or more.'), 'It costs -5 dollars - or more.');
 
@@ -295,17 +305,26 @@ const ttml = `<?xml version="1.0" encoding="utf-8"?>
 const netflix = pageScript('https://www.netflix.com/watch/81234567');
 netflix.get('https://ipv4.nflxvideo.net/range/0-1000').respond('\u0000\u0001binary', 'application/octet-stream', 'arraybuffer');
 assert.equal(netflix.node.dataset.revision, undefined);
-netflix.get('https://ipv4.nflxvideo.net/?o=2').respond(ttml.replace('xml:lang="en"', 'xml:lang="es"'), 'application/octet-stream', 'arraybuffer');
+netflix.get('https://ipv4.nflxvideo.net/?o=2').respond(ttml.replace('xml:lang="en"', 'xml:lang="it"'), 'application/octet-stream', 'arraybuffer');
 assert.equal(netflix.node.dataset.revision, undefined);
 netflix.get('https://ipv4.nflxvideo.net/?o=3').respond(ttml, 'application/octet-stream', 'arraybuffer');
 const netflixTrack = JSON.parse(netflix.node.textContent);
 assert.equal(netflixTrack.id, 'netflix-81234567');
-assert.deepEqual(netflixTrack.pieces, [[2000, 3563, 'Where are you going?'], [3563, 4500, 'Home & away.'],
+assert.deepEqual(netflixTrack.tracks[0].pieces, [[2000, 3563, 'Where are you going?'], [3563, 4500, 'Home & away.'],
   [6000, 8000, 'I think you know exactly what I mean.'], [8000, 8275, 'What money?'], [8275, 9000, "Don't pretend you don't know."],
   [9500, 11000, 'We should talk about it now.']]);
 netflix.get('https://ipv4.nflxvideo.net/?o=4').respond(ttml.replace('We should talk', 'Next episode talk'));
-assert.equal(JSON.parse(netflix.node.textContent).pieces.at(-1)[2], 'We should talk about it now.');
-console.log('PASS extension: Netflix TTML read from the player download (ticks, <br>, entities), media and non-English tracks ignored, first track kept');
+assert.equal(JSON.parse(netflix.node.textContent).tracks.at(-1).pieces.at(-1)[2], 'We should talk about it now.');
+const spanish = pageScript('https://www.netflix.com/watch/81234567');
+spanish.get('https://ipv4.nflxvideo.net/?o=5').respond(ttml.replace('xml:lang="en"', 'xml:lang="es"'));
+assert.equal(JSON.parse(spanish.node.textContent).tracks[0].lang, 'es');
+const spanishRevision = spanish.node.dataset.revision;
+spanish.get('https://ipv4.nflxvideo.net/?o=6').respond(ttml.replace('xml:lang="en"', 'xml:lang="es"').replace('We should talk', 'Next episode talk'));
+assert.equal(spanish.node.dataset.revision, spanishRevision, 'same-language download (prefetch) keeps the track');
+spanish.get('https://ipv4.nflxvideo.net/?o=7').respond(ttml.replace('xml:lang="en"', 'xml:lang="ja"'));
+const spanishFiles = JSON.parse(spanish.node.textContent).tracks;
+assert.deepEqual(spanishFiles.map(file => file.lang), ['es', 'ja'], 'another language is kept as a separate candidate, not a replacement');
+console.log('PASS extension: Netflix TTML read from the player download (ticks, <br>, entities), media and untranslatable-language tracks ignored, Spanish kept, first track kept');
 
 const udemy = pageScript('https://www.udemy.com/course/react/learn/lecture/1234567');
 const vtt = english => `WEBVTT
@@ -323,10 +342,12 @@ ${english ? 'Let us get started with it.' : 'Bắt đầu thôi nào các bạn 
 await udemy.fetch(vtt(false), 'text/vtt');
 assert.equal(udemy.node.dataset.revision, undefined);
 await udemy.fetch(vtt(true), 'text/vtt');
-assert.deepEqual(JSON.parse(udemy.node.textContent).pieces, [[1000, 3500, 'Welcome to the course, and thank you for joining.'],
+assert.deepEqual(JSON.parse(udemy.node.textContent).tracks[0].pieces, [[1000, 3500, 'Welcome to the course, and thank you for joining.'],
   [3500, 6000, 'In this lecture we will set up the project.'], [3606250, 3608000, 'Let us get started with it.']]);
 assert.equal(JSON.parse(udemy.node.textContent).id, 'udemy-1234567');
-console.log('PASS extension: Udemy WebVTT read from fetch, Vietnamese track rejected by the English check');
+assert.equal(JSON.parse(udemy.node.textContent).tracks[0].lang, '', 'an untagged file declares no language');
+assert.equal(JSON.parse(udemy.node.textContent).tracks[0].guess, 'en');
+console.log('PASS extension: Udemy WebVTT read from fetch, untagged Vietnamese track rejected by the language guess');
 
 // Content script on Coursera (<track> cues) and Netflix (on-screen rows).
 const contentSource = await readFile(new URL('./content.js', import.meta.url), 'utf8');
@@ -354,11 +375,76 @@ assert.equal(coursera.states.at(-1).captionStatus, 'enable');
 coursera.page.video.textTracks[0].mode = 'showing';
 await coursera.tick();
 assert.equal(coursera.states.at(-1).videoId, 'coursera-AbC12');
+assert.equal(coursera.states.at(-1).captionLanguage, 'en');
 assert.deepEqual(JSON.parse(JSON.stringify(coursera.states.at(-1).captions)), [{ start: 1, end: 3, text: 'Welcome back.' },
   { start: 3, end: 6, text: 'Today we cover gradient descent.' }]);
 await coursera.tick();
 assert.equal(coursera.states.at(-1).captions, undefined);
+const both = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+both.page.video.textTracks = [{ language: 'en', mode: 'hidden', cues: courseraCues, activeCues: [] },
+  { language: 'fr', mode: 'showing', cues: [{ startTime: 1, endTime: 3, text: 'Bon retour.' }], activeCues: [] }];
+await both.tick();
+assert.equal(both.states.at(-1).captionLanguage, 'fr', 'the showing track wins over an earlier hidden one');
+assert.equal(both.states.at(-1).captions[0].text, 'Bon retour.');
 console.log('PASS extension: Coursera <track> cues sent as the full track once captions are on');
+// A caption file the player preloaded in another language must not replace the track on screen.
+const preload = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+preload.page.cues = { dataset: { revision: 'coursera-AbC12:1' },
+  textContent: JSON.stringify({ id: 'coursera-AbC12', lang: 'en', pieces: [[1000, 3000, 'Welcome back.']] }) };
+preload.page.video.textTracks = [{ language: 'fr', mode: 'showing', cues: [{ startTime: 1, endTime: 3, text: 'Bon retour.' }], activeCues: [] }];
+await preload.tick();
+assert.equal(preload.states.at(-1).captions[0].text, 'Bon retour.', 'a preloaded English file does not replace the French track on screen');
+// Two tracks translated from one timing (same count and end) are still sent separately.
+const twin = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+const french = { language: 'fr', mode: 'showing', cues: [{ startTime: 1, endTime: 3, text: 'Bon retour.' }], activeCues: [] };
+const german = { language: 'de', mode: 'disabled', cues: [{ startTime: 1, endTime: 3, text: 'Willkommen zurück.' }], activeCues: [] };
+twin.page.video.textTracks = [french, german];
+await twin.tick();
+french.mode = 'disabled'; german.mode = 'showing';
+await twin.tick();
+assert.equal(twin.states.at(-1).captions?.[0].text, 'Willkommen zurück.', 'switching to a same-timing track sends it');
+assert.equal(twin.states.at(-1).captionLanguage, 'de');
+// Each live cue keeps the language it was observed in.
+const live = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+const liveCue = { startTime: 4, endTime: 6, text: 'Hello again.' };
+const liveTrack = { language: 'en', mode: 'showing', cues: [], activeCues: [liveCue] };
+live.page.video.textTracks = [liveTrack];
+await live.tick();
+liveTrack.language = 'ja'; liveTrack.activeCues = [];
+await live.tick();
+const sentCue = live.states.flatMap(state => state.liveCaptions || []).find(cue => cue.text === 'Hello again.');
+assert.equal(sentCue?.language, 'en', 'a cue seen in English stays English after a switch to Japanese');
+console.log('PASS extension: preloaded other-language files ignored, same-timing tracks told apart, each live cue keeps its language');
+// Two downloaded files (English, then Japanese): the one in the language on screen is used, the first until that is known.
+const pick = siteContent('https://www.netflix.com/watch/81234567', '.player-timedtext-text-container');
+pick.page.cues = { dataset: { revision: 'netflix-81234567:9' }, textContent: JSON.stringify({ id: 'netflix-81234567', tracks: [
+  { lang: 'en', guess: '', pieces: [[2000, 4500, 'Where are you going?']] },
+  { lang: 'ja', guess: '', pieces: [[2000, 4500, 'どこへ行くの？']] }] }) };
+await pick.tick();
+assert.equal(pick.states.at(-1).captions[0].text, 'Where are you going?', 'the first file while the language on screen is unknown');
+pick.page.rows = [{ innerText: '今日はとても良い天気ですね。どこへ行くの？', getClientRects: () => [1], querySelectorAll: () => [] }];
+await pick.tick();
+assert.equal(pick.states.at(-1).captions?.[0].text, 'どこへ行くの？', 'Japanese on screen selects the Japanese file');
+assert.equal(pick.states.at(-1).captionLanguage, 'ja');
+// A track with no language tag but a label naming its language.
+const labelled = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+labelled.page.video.textTracks = [{ language: '', label: '日本語', mode: 'showing', cues: [{ startTime: 1, endTime: 3, text: 'おかえり。' }], activeCues: [] }];
+await labelled.tick();
+assert.equal(labelled.states.at(-1).captionLanguage, 'ja', 'the label 日本語 gives the language');
+// Two live-only tracks reusing a cue id and start: the new track's cue is its own, in its own language.
+const reuse = siteContent('https://www.coursera.org/learn/ml/lecture/AbC12/intro', null);
+const enTrack = { language: 'en', mode: 'showing', cues: [], activeCues: [{ id: '1', startTime: 4, endTime: 6, text: 'Hello again.' }] };
+const jaTrack = { language: 'ja', mode: 'disabled', cues: [], activeCues: [{ id: '1', startTime: 4, endTime: 6, text: 'また会いましたね。' }] };
+reuse.page.video.textTracks = [enTrack, jaTrack];
+await reuse.tick();
+enTrack.mode = 'disabled'; jaTrack.mode = 'showing';
+await reuse.tick();
+jaTrack.activeCues = [];
+await reuse.tick();
+const reused = reuse.states.flatMap(state => state.liveCaptions || []);
+assert.equal(reused.find(cue => cue.text === 'また会いましたね。')?.language, 'ja', 'the Japanese cue is sent as Japanese');
+assert.equal(reused.find(cue => cue.text === 'Hello again.')?.language, 'en');
+console.log('PASS extension: file chosen by the language on screen, label languages, live cues scoped to their track');
 
 const row = text => ({ innerText: text, getClientRects: () => [1], querySelectorAll: () => [] });
 const netflixPage = siteContent('https://www.netflix.com/watch/81234567', '.player-timedtext-text-container');
@@ -381,7 +467,7 @@ netflixPage.page.cues = { dataset: { revision: 'netflix-81234567:2' },
   textContent: JSON.stringify({ id: 'netflix-81234567', pieces: [[2000, 4500, 'Where are you going?']] }) };
 await netflixPage.tick();
 assert.deepEqual(JSON.parse(JSON.stringify(netflixPage.states.at(-1).captions)), [{ start: 2, end: 4.5, text: 'Where are you going?' }]);
-console.log('PASS extension: Netflix on-screen captions need English text, stay on between lines, reject a longer (other episode) track');
+console.log('PASS extension: Netflix on-screen captions need a translatable language, stay on between lines, reject a longer (other episode) track');
 
 httpStatus = 200; mutedInfo = { muted: false };
 chrome.tabs.query = async () => [{ id: 7, url: 'https://www.netflix.com/browse' }];

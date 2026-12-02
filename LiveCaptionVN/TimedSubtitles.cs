@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace LiveCaptionVN;
 
-public sealed record SubtitleCue(string Id, double Start, double End, string English);
+/// <summary>English: the original text, in any source language. Language: its tag when the source gave one (e.g. the caption track).</summary>
+public sealed record SubtitleCue(string Id, double Start, double End, string English, string? Language = null);
 
 public static class TimedSubtitles
 {
@@ -39,8 +40,8 @@ public static class TimedSubtitles
 
 public static class YouTubeTrack
 {
-    private static readonly Regex SentenceEnd = new(@"[.!?…][""'”’)\]]*$", RegexOptions.CultureInvariant);
-    private static readonly Regex ClauseEnd = new(@"[,;:]$", RegexOptions.CultureInvariant);
+    private static readonly Regex SentenceEnd = new(@"[.!?…。！？][""'”’)\]」』]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex ClauseEnd = new(@"[,;:，、；：]$", RegexOptions.CultureInvariant);
     // Group the player's word pieces (auto captions) or lines (uploaded captions) into
     // sentence-sized cues. Auto captions may lack punctuation, so pauses and length also split.
     public static IReadOnlyList<SubtitleCue> ToCues(IEnumerable<BrowserCue> pieces, string prefix,
@@ -136,7 +137,8 @@ public sealed class LocalVideoPreparation(LocalWorker worker) : IVideoPreparatio
     public async Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
     {
         Diagnostics.Mark("video_translate_request", cue.Id);
-        using var tr = await worker.RequestAsync("translate", cue.English, token).ConfigureAwait(false);
+        var source = SourceLanguages.Resolve(cue.Language, cue.English);
+        using var tr = await worker.RequestAsync("translate", cue.English, token, source: source.Nllb).ConfigureAwait(false);
         string vi = tr.RootElement.GetProperty("text").GetString() ?? "";
         if (string.IsNullOrWhiteSpace(vi)) throw new UserMessageException("Bản dịch trống.");
         Diagnostics.Mark("video_translation_ready", cue.Id);

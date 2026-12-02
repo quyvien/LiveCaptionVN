@@ -6,6 +6,7 @@
   (document.head || document.documentElement).append(state);
   // Stay well inside the app's 20,000-cue / 2 MB request limits.
   const maxPieces = 20000, maxChars = 1_000_000, maxBytes = 5_000_000;
+  let candidates = { id: '', tracks: [] };
   const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
     lsquo: "'", rsquo: "'", ldquo: '"', rdquo: '"', hellip: '…', mdash: '—', ndash: '–' };
   const clean = text => LiveCaptionSites.tidy(text).replace(/<[^>]*>/g, '')
@@ -77,9 +78,14 @@
     const parsed = format === 'vtt' ? parseVtt(text) : parseTtml(text);
     const page = LiveCaptionSites.find(location.href);
     if (!page) return;
-    // Keep the first English track per video: players may prefetch the next episode's captions.
-    if (state.dataset.revision?.startsWith(page.id + ':')) return;
-    if (parsed.language && !/^en(?:-|$)/i.test(parsed.language)) return;
+    if (parsed.language && !LiveCaptionSites.supported(parsed.language)) return;
+    // A download does not show which track is on screen: players may preload other languages or prefetch the
+    // next episode. Keep the first file per language as a candidate; content.js uses the one in the language
+    // being displayed (the first when that is not known yet).
+    const primary = code => String(code || '').split(/[-_]/)[0].toLowerCase();
+    if (candidates.id !== page.id) candidates = { id: page.id, tracks: [] };
+    const known = code => candidates.tracks.some(track => primary(track.lang || track.guess) === primary(code));
+    if (parsed.language && known(parsed.language)) return;
     const pieces = [];
     let chars = 0;
     for (const [start, end, raw] of parsed.cues) {
@@ -97,9 +103,15 @@
         at = stop;
       }
     }
-    if (!pieces.length || LiveCaptionSites.looksEnglish(pieces.map(piece => piece[2])) === false) return;
+    if (!pieces.length) return;
+    // A file without a language tag: tell it from the text, and skip languages the app does not translate.
+    const language = parsed.language || LiveCaptionSites.guessLanguage(pieces.map(piece => piece[2]));
+    if (language && !LiveCaptionSites.supported(language)) return;
+    if ((language ? known(language) : candidates.tracks.length > 0) || candidates.tracks.length >= 4) return;
     pieces.sort((a, b) => a[0] - b[0]);
-    state.textContent = JSON.stringify({ id: page.id, lang: parsed.language || '', pieces });
+    // lang: only a language the file declares. guess: one read from the text, which the app's picker may overrule.
+    candidates.tracks.push({ lang: parsed.language || '', guess: parsed.language ? '' : language || '', pieces });
+    state.textContent = JSON.stringify({ id: page.id, tracks: candidates.tracks });
     // Set last: readers check this cheap attribute before parsing the track.
     state.dataset.revision = page.id + ':' + Date.now();
   }

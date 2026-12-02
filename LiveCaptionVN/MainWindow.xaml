@@ -26,7 +26,7 @@
      </StackPanel>
      <StackPanel VerticalAlignment="Center">
       <TextBlock Text="Nghe trực tiếp" FontFamily="{StaticResource CaptionFont}" FontSize="20" FontWeight="SemiBold"/>
-      <TextBlock x:Name="StatusText" Text="Sẵn sàng — phát âm thanh tiếng Anh bất kỳ trên máy, rồi bấm Bắt đầu một lần cho cả phiên."
+      <TextBlock x:Name="StatusText" Text="Sẵn sàng — chọn ngôn ngữ nói, phát âm thanh bất kỳ trên máy, rồi bấm Bắt đầu một lần cho cả phiên."
                  Style="{StaticResource Note}" FontSize="13.5" Foreground="{DynamicResource Ink}" Margin="0,3,0,0" MaxHeight="58"/>
      </StackPanel>
     </DockPanel>
@@ -47,6 +47,11 @@
         <ComboBoxItem x:Name="AzureModeItem" Content="Azure: lồng tiếng Việt" Visibility="Collapsed" IsEnabled="False"/>
         <ComboBoxItem Content="Lồng tiếng trên máy"/>
        </ComboBox>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,0,22,6" VerticalAlignment="Center">
+       <TextBlock Text="Ngôn ngữ nói" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+       <ComboBox x:Name="LanguageBox" Width="170" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="Language_Changed"
+                 ToolTip="Ngôn ngữ của âm thanh cần dịch sang tiếng Việt" AutomationProperties.Name="Ngôn ngữ nói"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="0,0,22,6" VerticalAlignment="Center">
        <CheckBox x:Name="ReadCheck" Content="Đọc bản dịch" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,0"
@@ -89,7 +94,7 @@
                 AutomationProperties.Name="Số câu"/>
      <ScrollViewer Grid.Column="1" MaxHeight="250" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="0,0,24,0">
-       <TextBlock x:Name="EnglishText" Text="Phụ đề tiếng Anh sẽ xuất hiện ở đây." Style="{StaticResource Headword}"/>
+       <TextBlock x:Name="EnglishText" Text="Phụ đề gốc sẽ xuất hiện ở đây." Style="{StaticResource Headword}"/>
        <TextBlock x:Name="VietnameseText" Text="Bản dịch tiếng Việt sẽ xuất hiện ở đây." Style="{StaticResource Sense}" Margin="0,12,0,0"/>
       </StackPanel>
      </ScrollViewer>

@@ -12,6 +12,8 @@ public sealed class LocalModels(string root, string? scripts = null)
     public string Python => Path.Combine(Root, ".local-runtime", "venv", "Scripts", "python.exe");
     public string Worker => Path.Combine(Scripts, "worker.py");
     public string Whisper => Path.Combine(Root, "models", "whisper", "ggml-base.en.bin");
+    /// <summary>Multilingual Whisper for speech other than English: an optional download on top of the live pack.</summary>
+    public string WhisperMultilingual => Path.Combine(Root, "models", "whisper", "ggml-small.bin");
     public string Nllb => Path.Combine(Root, "models", "nllb-200-distilled-600M");
     public string Piper => Path.Combine(Root, "models", "piper", "vi_VN-vais1000-medium.onnx");
     public string[] MissingFiles() => new[] { Python, Worker, Whisper, Piper, Piper + ".json",
@@ -27,6 +29,7 @@ public sealed class LocalModels(string root, string? scripts = null)
         return !Directory.Exists(setup) || File.Exists(Path.Combine(setup, marker + ".done"));
     }
     public bool HasLivePack => MissingFiles().Length == 0 && SetupStepDone("live-models");
+    public bool HasMultilingualPack => HasLivePack && File.Exists(WhisperMultilingual) && SetupStepDone("whisper-small");
     public bool HasYouTubePack =>
         File.Exists(Path.Combine(Root, ".local-runtime", "youtube", "Scripts", "python.exe")) &&
         File.Exists(Path.Combine(Root, "models", "opus-mt-en-vi", "config.json")) &&
