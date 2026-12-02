@@ -354,7 +354,8 @@ public sealed class VideoWindow : Window
     // Page bar progress in the user's terms: sentences translated ahead, never internal counters.
     private void ShowProgress(VideoDubEngine current)
     {
-        if (current.CueCount == 0) { status.Text = ""; progress.Visibility = Visibility.Collapsed; return; }
+        // An emptied browser track (subtitle language switch) keeps the status that explains it.
+        if (current.CueCount == 0) { if (!browserMode) status.Text = ""; progress.Visibility = Visibility.Collapsed; return; }
         bool staged = trackMode;
         int done = staged ? current.TranslatedCount : current.ReadyCount;
         status.Text = staged ? $"Đã dịch trước {done}/{current.CueCount} câu" : $"{current.CueCount} câu phụ đề • đã chuẩn bị giọng {done} câu sắp tới";
@@ -642,6 +643,8 @@ public sealed class VideoWindow : Window
     internal string? BrowserToken => bridge?.Token;
     internal IReadOnlyList<CaptionLine> CaptionHistory => captions.History;
     internal string BrowserSourceStatus => sourceStatus.Text;
+    internal string StatusText => status.Text;
+    internal bool BrowserTrackLoaded => trackMode;
     internal void ConnectBrowser()
     {
         EndBrowser(); Pause(); browserMode = true; manualSrt = false; browserId = ""; LoadSource([]);
