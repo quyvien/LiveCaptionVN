@@ -1,12 +1,12 @@
 # Hướng dẫn cài đặt và sử dụng LiveCaptionVN
 
-LiveCaptionVN lồng tiếng Việt cho video tiếng Anh ngay trên máy tính của bạn: phụ đề Anh–Việt và giọng đọc tiếng Việt chạy theo video. Mọi thứ chạy trên máy, **không cần tài khoản, không cần khóa API, không gửi âm thanh đi đâu**.
+LiveCaptionVN lồng tiếng Việt cho video ngay trên máy tính của bạn: phụ đề song ngữ và giọng đọc tiếng Việt chạy theo video. App dịch từ **10 ngôn ngữ**: Anh, Nhật, Hàn, Trung, Pháp, Đức, Tây Ban Nha, Nga, Thái và Bồ Đào Nha (xem mục 4). Mọi thứ chạy trên máy, **không cần tài khoản, không cần khóa API, không gửi âm thanh đi đâu**.
 
 App có ba chế độ:
 
 - **YouTube & web**: dịch và đọc video trên **YouTube, Netflix, Udemy và Coursera** trong Chrome hoặc Edge (cần cài thêm tiện ích trình duyệt).
-- **Nghe trực tiếp**: nghe mọi âm thanh tiếng Anh đang phát trên máy (video, cuộc họp…) rồi dịch và đọc.
-- **Video & SRT**: mở một tệp video trong máy, kèm phụ đề tiếng Anh dạng `.srt`.
+- **Nghe trực tiếp**: nghe mọi âm thanh đang phát trên máy (video, cuộc họp…) rồi dịch và đọc.
+- **Video & SRT**: mở một tệp video trong máy, kèm phụ đề dạng `.srt`.
 
 ---
 
@@ -17,6 +17,7 @@ App có ba chế độ:
 - Dung lượng trống trên ổ C:
   - Gói YouTube: khoảng **3 GB**.
   - Gói Nghe trực tiếp: khoảng **6 GB** (dùng chung một phần với gói YouTube).
+  - Gói nghe nhiều ngôn ngữ (chỉ khi nghe trực tiếp tiếng khác tiếng Anh): thêm khoảng **1 GB**.
 - Loa hoặc tai nghe.
 - Để dùng chế độ YouTube & web: trình duyệt **Google Chrome** hoặc **Microsoft Edge**.
 
@@ -36,6 +37,9 @@ Lần đầu mở mỗi chế độ, app hiện thẻ **“Cần cài gói …�
 |---|---|---|---|
 | YouTube | Chế độ YouTube & web | khoảng 1,3 GB | khoảng 3 GB |
 | Nghe trực tiếp | Chế độ Nghe trực tiếp và Video & SRT | khoảng 2,7 GB (thêm khoảng 1 GB nếu chưa cài gói YouTube) | khoảng 6 GB |
+| Nghe nhiều ngôn ngữ | Nghe trực tiếp tiếng Nhật, Hàn, Trung… (không cần cho tiếng Anh) | khoảng 470 MB (mô hình Whisper đa ngôn ngữ) | khoảng 1 GB nếu đã có gói Nghe trực tiếp |
+
+Gói nghe nhiều ngôn ngữ chỉ hiện khi bạn chọn một **Ngôn ngữ nói** khác tiếng Anh (hoặc **Tự nhận diện**) ở trang Nghe trực tiếp. Nếu chưa có gói Nghe trực tiếp, app cài luôn gói đó.
 
 Cách làm:
 
@@ -45,11 +49,29 @@ Cách làm:
 
 Nếu mất mạng hoặc có lỗi, thẻ hiện thông báo và nút **Thử lại**. Bấm **Thử lại**: app chạy tiếp từ bước đang dở, không tải lại những phần đã xong. Bạn cũng có thể đóng app và mở lại sau, app sẽ hỏi lại.
 
-## 4. Dùng với YouTube, Netflix, Udemy, Coursera
+## 4. Chọn ngôn ngữ cần dịch
 
-### 4.1. Cài tiện ích trình duyệt (làm một lần)
+App dịch sang tiếng Việt từ: **Anh, Nhật, Hàn, Trung, Pháp, Đức, Tây Ban Nha, Nga, Thái, Bồ Đào Nha**.
 
-1. Trên cùng trang phát hành ở mục 2, tải tệp **`livecaptionvn-0.7.0.zip`** và giải nén vào một thư mục cố định (ví dụ `Documents\LiveCaptionVN-extension`). Đừng xóa thư mục này sau khi cài.
+- Trang **Nghe trực tiếp** có ô **Ngôn ngữ nói**; cửa sổ **YouTube & web** và **Video & SRT** có ô **Ngôn ngữ phụ đề**. Hai ô dùng chung một lựa chọn, app nhớ lựa chọn cho lần mở sau. Mặc định là **Tiếng Anh**.
+- **Tự nhận diện**: app tự đoán ngôn ngữ. Tiện khi video trộn nhiều thứ tiếng, nhưng chọn đúng ngôn ngữ thì nhận dạng chính xác hơn.
+- Với YouTube, Netflix, Udemy, Coursera, app theo ngôn ngữ mà trình phát ghi trên phụ đề. Ô chọn chỉ có tác dụng khi phụ đề không ghi ngôn ngữ.
+
+Mô hình dùng cho từng ngôn ngữ:
+
+| | Tiếng Anh | Các tiếng khác |
+|---|---|---|
+| Nghe trực tiếp | Whisper base.en + NLLB-200 (gói Nghe trực tiếp) | Whisper small đa ngôn ngữ + NLLB-200 (**cần thêm gói nghe nhiều ngôn ngữ**) |
+| YouTube & web | Opus-MT (gói YouTube) | NLLB-200 (**cần thêm gói Nghe trực tiếp**) |
+| Video & SRT | NLLB-200 (gói Nghe trực tiếp) | NLLB-200 (gói Nghe trực tiếp) |
+
+Giọng đọc luôn là tiếng Việt (VieNeu hoặc Piper), bất kể ngôn ngữ gốc.
+
+## 5. Dùng với YouTube, Netflix, Udemy, Coursera
+
+### 5.1. Cài tiện ích trình duyệt (làm một lần)
+
+1. Trên cùng trang phát hành ở mục 2, tải tệp **`livecaptionvn-0.8.0.zip`** (bản 0.8.0 trở lên mới nhận phụ đề khác tiếng Anh) và giải nén vào một thư mục cố định (ví dụ `Documents\LiveCaptionVN-extension`). Đừng xóa thư mục này sau khi cài.
 2. Mở trình duyệt và vào trang quản lý tiện ích:
    - Chrome: gõ `chrome://extensions` vào thanh địa chỉ.
    - Edge: gõ `edge://extensions`.
@@ -59,17 +81,16 @@ Nếu mất mạng hoặc có lỗi, thẻ hiện thông báo và nút **Thử l
 
 > Khi tiện ích có mặt trên Chrome Web Store / Edge Add-ons, bạn chỉ cần bấm “Thêm vào trình duyệt” thay cho các bước trên.
 
-### 4.2. Dịch một video
+### 5.2. Dịch một video
 
-1. Mở video tiếng Anh, rồi **tải lại trang (F5)**. Lần đầu sau khi cài tiện ích, bước tải lại này là bắt buộc.
+1. Mở video, rồi **tải lại trang (F5)**. Lần đầu sau khi cài tiện ích, bước tải lại này là bắt buộc.
 2. Trong app, chọn **YouTube & web** ở thanh bên trái. Một mã dài hiện ra, bấm **Chép mã**.
 3. Trên tab video, bấm biểu tượng tiện ích, dán mã vào ô và bấm **Dịch video này**. Tiện ích tắt tiếng gốc của tab để bạn nghe giọng Việt.
-4. Bật phụ đề tiếng Anh trên trình phát. Nếu phụ đề đã bật sẵn, tắt rồi bật lại một lần.
-   - YouTube: **CC → English** (hoặc English (auto-generated)).
-   - Netflix: biểu tượng hộp thoại → **Phụ đề: English** (hoặc English [CC]).
-   - Udemy: biểu tượng **CC** → **English**.
-   - Coursera: biểu tượng **CC** → **English**.
-5. App hiện **“Đã nhận toàn bộ phụ đề (… câu)”** và bắt đầu dịch trước cả video. Bấm phát video: câu đang nói hiện bằng tiếng Anh và tiếng Việt, giọng Việt đọc theo.
+4. Bật phụ đề **bằng ngôn ngữ gốc của video** (một trong 10 ngôn ngữ ở mục 4) trên trình phát. Nếu phụ đề đã bật sẵn, tắt rồi bật lại một lần.
+   - YouTube: **CC →** ngôn ngữ của video, ví dụ **English**, **Japanese** hoặc **English (auto-generated)**.
+   - Netflix: biểu tượng hộp thoại → **Phụ đề:** ví dụ **English [CC]**, **日本語**, **한국어**.
+   - Udemy, Coursera: biểu tượng **CC** → ngôn ngữ của bài giảng.
+5. App hiện **“Đã nhận toàn bộ phụ đề (… câu)”** và bắt đầu dịch trước cả video. Bấm phát video: câu đang nói hiện bằng ngôn ngữ gốc và tiếng Việt, giọng Việt đọc theo.
 
 Nếu app chỉ hiện **“Đang nhận phụ đề”**, app đang dịch theo chữ hiện trên màn hình. Cách này vẫn dùng được, chỉ là không dịch trước được.
 
@@ -78,28 +99,31 @@ Mẹo:
 - Nên tạm dừng video khoảng 20–30 giây lúc đầu để app nạp xong giọng đọc.
 - Giọng đọc mặc định là **Tự động**: người nói là nữ thì app đọc bằng **Quỳnh Anh**, là nam thì đọc bằng **Xuân Vĩnh**. Khi đổi người nói, giọng đổi theo sau khoảng một câu. Nếu nhận sai (nhạc nền to, giọng trẻ em…), chọn hẳn **Xuân Vĩnh** hoặc **Quỳnh Anh** ở góc trên bên phải.
 - **Tắt giọng đọc** để chỉ xem phụ đề. **Dừng phiên** để kết thúc; tiếng gốc của tab được bật lại.
-- Hãy chọn đúng phụ đề tiếng Anh. Phụ đề tiếng Việt hoặc ngôn ngữ khác (kể cả phụ đề YouTube tự dịch) bị bỏ qua, và app nhắc **“Bật phụ đề tiếng Anh”**.
+- Phụ đề tiếng Việt, phụ đề YouTube tự dịch và các ngôn ngữ ngoài danh sách ở mục 4 bị bỏ qua; app nhắc **“Bật phụ đề (CC)”**.
+- Đổi phụ đề giữa chừng (ví dụ từ English sang 日本語) thì app chuyển theo: dịch phụ đề đang hiện, rồi dịch trước cả video khi trình phát tải xong phụ đề mới.
+- Phụ đề khác tiếng Anh được dịch bằng NLLB-200 nên cần cả gói Nghe trực tiếp. Nếu chưa cài, app báo lỗi kèm hướng dẫn.
 
-## 5. Nghe trực tiếp mọi âm thanh trên máy
+## 6. Nghe trực tiếp mọi âm thanh trên máy
 
 1. Chọn **Nghe trực tiếp** ở thanh bên trái (cài gói nếu được hỏi).
-2. Phát video hoặc âm thanh tiếng Anh ở bất kỳ app nào.
-3. Bấm **Bắt đầu**. Phụ đề Anh–Việt hiện trong cửa sổ, giọng Việt đọc từng câu.
-4. Bấm **Dừng** để kết thúc.
+2. Chọn **Ngôn ngữ nói** (mục 4). Nếu chọn tiếng khác tiếng Anh lần đầu, app hiện thẻ **“Cần cài gói nghe nhiều ngôn ngữ”**: bấm **Tải và cài đặt**.
+3. Phát video hoặc âm thanh ở bất kỳ app nào.
+4. Bấm **Bắt đầu**. Phụ đề song ngữ hiện trong cửa sổ, giọng Việt đọc từng câu. Ở chế độ **Tự nhận diện**, câu tiếng Việt được giữ nguyên, câu bằng ngôn ngữ ngoài danh sách hiện dòng “Chưa hỗ trợ dịch”.
+5. Bấm **Dừng** để kết thúc.
 
 Chế độ này có độ trễ vài giây vì app phải nghe xong câu mới dịch được.
 
-## 6. Video trong máy kèm phụ đề SRT
+## 7. Video trong máy kèm phụ đề SRT
 
 1. Chọn **Video & SRT** ở thanh bên trái.
-2. Bấm **Mở video trong máy**. Nếu cùng thư mục có tệp `.srt` trùng tên, app tự dùng; nếu không, bấm **Mở SRT tiếng Anh**.
+2. Bấm **Mở video trong máy**. Nếu cùng thư mục có tệp `.srt` trùng tên, app tự dùng; nếu không, bấm **Mở SRT**. Tệp SRT không ghi ngôn ngữ, nên hãy chọn đúng **Ngôn ngữ phụ đề** (mục 4); đổi lựa chọn sau khi đã chuẩn bị thì app dịch lại.
 3. Bấm **Chuẩn bị**, rồi **Bắt đầu / tiếp tục**.
 
-## 7. Phụ đề nổi trên video toàn màn hình
+## 8. Phụ đề nổi trên video toàn màn hình
 
 Bấm **Phụ đề nổi** ở cuối thanh bên trái. Một khung phụ đề tối hiện ra: kéo nó tới chỗ bạn muốn, bật/tắt **Ghim trên cùng** và **Song ngữ**, hoặc bấm nút trong khung để bật/tắt giọng đọc.
 
-## 8. Cập nhật
+## 9. Cập nhật
 
 App tự kiểm tra bản mới khi mở. Khi có bản mới, thanh bên trái hiện **“Có bản cập nhật”**:
 
@@ -108,7 +132,7 @@ App tự kiểm tra bản mới khi mở. Khi có bản mới, thanh bên trái 
 
 Các mô hình đã tải **không** phải tải lại khi cập nhật.
 
-## 9. Gỡ cài đặt
+## 10. Gỡ cài đặt
 
 1. Mở **Cài đặt → Ứng dụng → Ứng dụng đã cài đặt**, tìm **LiveCaptionVN** và chọn **Gỡ cài đặt**.
 2. Mô hình đã tải được giữ lại để lần cài sau không phải tải lại. Muốn giải phóng dung lượng, xóa thư mục:
@@ -116,7 +140,7 @@ Các mô hình đã tải **không** phải tải lại khi cập nhật.
    (dán dòng này vào thanh địa chỉ của File Explorer rồi xóa thư mục đó).
 3. Gỡ tiện ích trong `chrome://extensions` hoặc `edge://extensions` nếu không dùng nữa.
 
-## 10. Gặp lỗi?
+## 11. Gặp lỗi?
 
 | Hiện tượng | Cách xử lý |
 |---|---|
@@ -124,14 +148,18 @@ Các mô hình đã tải **không** phải tải lại khi cập nhật.
 | Thẻ thiết lập báo lỗi | Kiểm tra mạng và dung lượng trống, rồi bấm **Thử lại**. Chi tiết lỗi nằm trong tệp `%LOCALAPPDATA%\LiveCaptionVN-data\setup.log`. |
 | Tiện ích báo mã không hợp lệ hoặc app từ chối kết nối | Chép lại mã trong app (mỗi lần mở app có mã mới) và dán lại. |
 | App báo **“Cổng 18765 đang bận”** | Đóng các cửa sổ LiveCaptionVN khác đang mở rồi chọn lại **YouTube & web**. |
-| App báo **“Video không có phụ đề tiếng Anh”** | Video này không có phụ đề tiếng Anh. Dùng chế độ **Nghe trực tiếp** thay thế. |
-| App chỉ hiện **“Đang nhận phụ đề”**, không có “Đã nhận toàn bộ phụ đề” | Tải lại tab video (F5), rồi tắt và bật lại phụ đề tiếng Anh. Với Netflix, Udemy, Coursera, đôi khi trang tải phụ đề theo cách tiện ích chưa đọc được. App vẫn dịch được theo chữ hiện trên màn hình, chỉ là không dịch trước được. |
+| App báo **“Video không có phụ đề bằng ngôn ngữ app dịch được”** | Video không có phụ đề nào trong 10 ngôn ngữ ở mục 4. Dùng chế độ **Nghe trực tiếp** thay thế. |
+| App chỉ hiện **“Đang nhận phụ đề”**, không có “Đã nhận toàn bộ phụ đề” | Tải lại tab video (F5), rồi tắt và bật lại phụ đề. Với Netflix, Udemy, Coursera, đôi khi trang tải phụ đề theo cách tiện ích chưa đọc được. App vẫn dịch được theo chữ hiện trên màn hình, chỉ là không dịch trước được. |
+| Nghe trực tiếp bị khóa nút **Bắt đầu**, có thẻ **“Cần cài gói nghe nhiều ngôn ngữ”** | Bạn đang chọn **Ngôn ngữ nói** khác tiếng Anh. Bấm **Tải và cài đặt** trên thẻ, hoặc chọn lại **Tiếng Anh**. |
+| Phụ đề Nhật/Hàn/Trung… trên web báo cần mô hình NLLB-200 | Cài gói **Nghe trực tiếp** (mở trang Nghe trực tiếp, bấm **Tải và cài đặt**). |
+| Bản dịch sai hẳn nghĩa, như dịch nhầm từ ngôn ngữ khác | Kiểm tra ô **Ngôn ngữ nói / Ngôn ngữ phụ đề** (mục 4): chọn đúng ngôn ngữ thay vì **Tự nhận diện**. |
 | Không nghe thấy giọng Việt | Kiểm tra nút **Tắt giọng đọc / Bật giọng đọc** và âm lượng của LiveCaptionVN trong bộ trộn âm lượng của Windows. |
 
-## 11. Quyền riêng tư và giấy phép
+## 12. Quyền riêng tư và giấy phép
 
 - Nhận dạng giọng nói, dịch và giọng đọc đều chạy trên máy bạn. Âm thanh không được lưu và không được gửi đi.
 - Tiện ích chỉ gửi phụ đề và vị trí phát tới chính app trên máy bạn (địa chỉ `127.0.0.1`), sau khi bạn ghép nối và bấm **Dịch video này**. Xem chi tiết trong `browser-extension/PRIVACY.md`.
 - Mô hình dùng trong app:
   - NLLB-200 (gói Nghe trực tiếp): **chỉ dùng phi thương mại** (CC-BY-NC-4.0).
+  - Whisper (gói Nghe trực tiếp và gói nghe nhiều ngôn ngữ): MIT.
   - Opus-MT, VieNeu-TTS, MOSS Audio Tokenizer (gói YouTube): Apache-2.0.
