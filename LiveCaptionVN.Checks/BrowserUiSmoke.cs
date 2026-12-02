@@ -17,8 +17,11 @@ internal static class BrowserUiSmoke
                 var backend = new FakeYouTubeAudio();
                 var oldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var oldCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Each translated text with the source language the window passed along.
+                var translated = new System.Collections.Concurrent.ConcurrentQueue<(string Text, string? Language)>();
                 var window = real ? new VideoWindow() : new VideoWindow(null, () => (async (cue, token) =>
                 {
+                    translated.Enqueue((cue.English, cue.Language));
                     if (cue.English.StartsWith("This sentence", StringComparison.Ordinal))
                     {
                         oldStarted.TrySetResult();
@@ -165,6 +168,42 @@ internal static class BrowserUiSmoke
                             ["Bản dịch thử: Pre translated track.", "Bản dịch thử: Second sentence."]))
                         throw new Exception("Track mode must read the pre-translated track once and ignore on-screen captions: " + string.Join(" | ", window.CaptionHistory.Select(x => $"{x.English}=>{x.Vietnamese} [{x.Reading}]")));
                     Console.WriteLine("PASS YouTube WPF loopback: full caption track is grouped, pre-translated, read on the YouTube clock; on-screen captions ignored.");
+
+                    // Subtitle language switch: an English track is loaded, then the viewer picks Japanese, which has
+                    // no full track yet. The English track is dropped and the Japanese on-screen captions take over.
+                    Task LanguageSample(string? language, BrowserCue[]? captions = null, params BrowserLiveCue[] live) =>
+                        Send(new BrowserSnapshot("trackvid1", .9 + clock.Elapsed.TotalSeconds, false, 1, false, captions,
+                            "active", session, Generation: 9, LiveCaptions: live, CaptionLanguage: language));
+                    BrowserCue[] english = [new(30, 31, "An English line.")];
+                    await LanguageSample("en", english);
+                    await Until(() => window.BrowserTrackLoaded && window.BrowserSourceStatus.Contains("Đã nhận toàn bộ phụ đề (1 câu)"),
+                        () => LanguageSample("en"));
+                    await LanguageSample("en-US");
+                    await Task.Delay(300);
+                    if (!window.BrowserTrackLoaded)
+                        throw new Exception("A snapshot in the track's own language (en-US for en) must keep the track.");
+                    await LanguageSample(null);
+                    await Task.Delay(300);
+                    if (!window.BrowserTrackLoaded)
+                        throw new Exception("A snapshot that names no language must keep the track.");
+                    var japanese = new BrowserLiveCue(5, "また会いましたね。", 2, Language: "ja");
+                    await LanguageSample("ja", null, japanese);
+                    await Until(() => !window.BrowserTrackLoaded);
+                    if (!window.StatusText.Contains("Đã đổi phụ đề sang tiếng Nhật"))
+                        throw new Exception("The switch must be explained: " + window.StatusText);
+                    await Until(() => window.CaptionHistory.Any(x => x.English == japanese.Text && x.Vietnamese == "Bản dịch thử: " + japanese.Text),
+                        () => LanguageSample("ja", null, japanese));
+                    if (!translated.Any(x => x.Text == japanese.Text && x.Language == "ja"))
+                        throw new Exception("The on-screen Japanese caption must be translated as Japanese.");
+                    // The Japanese file arrives: the window goes back to the full, pre-translated track.
+                    BrowserCue[] jaTrack = [new(40, 41, "日本語の字幕です。")];
+                    await LanguageSample("ja", jaTrack);
+                    await Until(() => window.BrowserTrackLoaded && window.BrowserSourceStatus.Contains("Đã nhận toàn bộ phụ đề (1 câu)"),
+                        () => LanguageSample("ja"));
+                    await Until(() => translated.Any(x => x.Text == "日本語の字幕です。"), () => LanguageSample("ja"));
+                    if (!translated.Any(x => x.Text == "日本語の字幕です。" && x.Language == "ja"))
+                        throw new Exception("Cues of the Japanese track must be translated as Japanese.");
+                    Console.WriteLine("PASS YouTube WPF loopback: switching subtitles to another language drops the old track, translates on-screen captions in the new language, then loads the new track.");
                     Console.WriteLine("PASS YouTube WPF loopback: CC continuation replaces an unheard prefix and only reads new words after playback.");
                     Console.WriteLine("PASS YouTube WPF loopback: synthesis prefetches during playback; seek cancels current and prefetched audio; restart reads two identical cues once each.");
                     Console.WriteLine("PASS YouTube WPF loopback: seek cancels pending work, changing video clears history, TTS failure preserves translation, stop ignores old samples.");
