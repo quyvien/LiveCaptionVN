@@ -1,4 +1,4 @@
-# Lồng tiếng trên máy: Whisper.net → NLLB-200 → VieNeu hoặc Piper
+# Lồng tiếng trên máy: Whisper.net → NLLB-200 → VieNeu hoặc Piper (10 ngôn ngữ nguồn)
 
 Chế độ này xử lý trên Windows, không đọc `SPEECH_KEY`, `SPEECH_REGION` hoặc khóa API khác. Cần Internet để cài thư viện/tải model **một lần**; sau đó suy luận dùng file tại máy, không gọi Azure hoặc Hugging Face. Model không được tự tải trong lúc bấm Bắt đầu.
 
@@ -30,10 +30,10 @@ Script tải uv 0.13.8, kiểm tra SHA-256, tạo Python 3.11.18 và môi trư�
 
 Model khoảng 2,7 GB; runtime, thư viện và cache cần thêm vài GB. Không commit `.local-runtime`, `models` hoặc `artifacts` lên GitHub. Script có thể chạy lại để tải phần còn thiếu. `-RuntimeOnly` chỉ cài thư viện; không tải model. `-DownloadSample` thêm mẫu công khai JFK từ kho whisper.cpp vào `artifacts/samples/jfk.wav`, không phải ghi âm thiết bị của người dùng.
 
-Tải bằng Python sau khi đã có runtime:
+Tải bằng Python sau khi đã có runtime (thêm `--multilingual` để tải Whisper small cho tiếng khác tiếng Anh):
 
 ```powershell
-& .\.local-runtime\venv\Scripts\python.exe .\local\download_models.py --sample
+& .\.local-runtime\venv\Scripts\python.exe .\local\download_models.py --sample --multilingual
 ```
 
 ## Thư mục và nguồn model
@@ -44,6 +44,7 @@ D:\Phien-dich-truc-tiep\
   local\worker.py
   models\
     whisper\ggml-base.en.bin
+    whisper\ggml-small.bin          (chỉ khi nghe tiếng khác tiếng Anh)
     nllb-200-distilled-600M\
       config.json
       generation_config.json
@@ -60,7 +61,8 @@ D:\Phien-dich-truc-tiep\
 ```
 
 - Whisper base English: [ggml-base.en.bin từ whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin), dùng [Whisper.net](https://github.com/sandrohanea/whisper.net). Runtime .NET CPU đã khai báo qua NuGet; tải model không thay thế NuGet runtime.
-- NLLB: [facebook/nllb-200-distilled-600M](https://huggingface.co/facebook/nllb-200-distilled-600M/tree/main). Cần đủ weights và các file tokenizer/config ở trên, không chỉ `config.json`. Nguồn `eng_Latn`, đích `vie_Latn`.
+- Whisper small đa ngôn ngữ: [ggml-small.bin từ whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin), khoảng 470 MB, SHA-256 `1be3a9b2…fea987b`. Dùng khi **Ngôn ngữ nói** khác tiếng Anh hoặc **Tự nhận diện**; tiếng Anh vẫn dùng `base.en` cho nhanh. App cài nó qua thẻ **“Cần cài gói nghe nhiều ngôn ngữ”** (gói `Multilingual`); nếu đã có gói Nghe trực tiếp thì chỉ tải file này.
+- NLLB: [facebook/nllb-200-distilled-600M](https://huggingface.co/facebook/nllb-200-distilled-600M/tree/main). Cần đủ weights và các file tokenizer/config ở trên, không chỉ `config.json`. Đích `vie_Latn`. Nguồn theo ngôn ngữ đã chọn: `eng_Latn`, `jpn_Jpan`, `kor_Hang`, `zho_Hans`, `fra_Latn`, `deu_Latn`, `spa_Latn`, `rus_Cyrl`, `tha_Thai`, `por_Latn`; worker từ chối mã khác. Bước làm sạch phụ đề (`subtitle_translation.py`) chỉ áp dụng cho tiếng Anh.
 - Piper: [model và config vi_VN-vais1000-medium](https://huggingface.co/rhasspy/piper-voices/tree/main/vi/vi_VN/vais1000/medium). Giữ nguyên tên `.onnx` và `.onnx.json`; giọng đơn, PCM16 mono 22.050 Hz. Giữ cả `MODEL_CARD` khi sao chép model.
 
 Mặc định app tìm workspace qua project ở thư mục cha. Nếu chép bản build sang vị trí khác, có thể đặt `LIVECAPTIONVN_HOME` trong PowerShell thành đường dẫn workspace chứa `models`, `local` và `.local-runtime`, rồi chạy app từ cùng terminal. Đây là đường dẫn, không phải khóa API.
@@ -72,7 +74,7 @@ Nếu thiếu file, app liệt kê **đường dẫn cụ thể** còn thiếu v
 - `LoopbackAudio` vẫn cung cấp PCM16 mono 16 kHz. Khi đọc được bật, WASAPI process loopback loại tiến trình LiveCaptionVN và tiến trình con, gồm Python worker. Video và Piper được phép phát cùng một loa/tai nghe.
 - Mở process loopback thất bại: giữ phụ đề bằng nguồn thường, báo lý do và không cho Piper phát để tránh tự thu lại. Nguồn process loopback của Windows thu các đầu ra hệ thống, không giới hạn vào một tab YouTube.
 - `LocalSegmenter` dùng năng lượng âm thanh, giữ 200 ms đầu đệm và chốt đoạn sau 360 ms im lặng hoặc khi đoạn đạt 4 giây. Whisper nhận 120 ms đuôi âm thanh ở đoạn chốt theo im lặng. Âm thanh thu chỉ ở RAM. Kênh nhận dạng tối đa hai đoạn chờ và bỏ đoạn cũ khi quá tải. Biên 4 giây có thể cắt ngang từ hoặc câu nói liên tục.
-- Whisper.net có thể nhận dạng đoạn kế tiếp khi NLLB đang dịch. App hiện tiếng Anh tạm trong khi dịch đoạn tương ứng, giữ đúng thứ tự. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
+- Whisper.net có thể nhận dạng đoạn kế tiếp khi NLLB đang dịch. App hiện câu gốc tạm trong khi dịch đoạn tương ứng, giữ đúng thứ tự. Kết quả Việt hoàn tất được thêm vào lịch sử và hàng đợi đọc đúng một lần.
 - NLLB CPU dùng dynamic INT8 cho các lớp Linear để giảm thời gian và bộ nhớ; vẫn dùng checkpoint distilled 600M. Chất lượng có thể thay đổi so với FP32. Không tuyên bố độ chính xác dựa trên một mẫu. Đầu vào tối đa 256 token cho mỗi đoạn. Giải mã greedy (`num_beams=1`), số token sinh tối đa bằng 3× độ dài đầu vào + 12 (trong khoảng 24–256). Đo ngày 23/11/2026 trên 3 câu mẫu sau khi model đã nạp: trung vị khoảng 0,87 giây/câu so với 1,17 giây khi dùng 3 beam, bản dịch gần như giống nhau.
 - NLLB và giọng đọc dùng các tiến trình Python riêng. Khi đang tạo giọng, NLLB vẫn có thể dịch đoạn tiếp theo. Piper chỉ nạp khi được chọn để đọc. Các worker nhận lệnh JSON qua stdin/stdout, chạy offline và không mở cổng mạng. Whisper chạy trong tiến trình C#.
 - Giọng chờ tối đa 3 đoạn, bỏ đoạn cũ hoặc quá 8 giây; tất cả câu **đã chốt** vẫn giữ trong lịch sử RAM. Đoạn bị bỏ trước nhận dạng vì quá tải không thể có trong lịch sử.
