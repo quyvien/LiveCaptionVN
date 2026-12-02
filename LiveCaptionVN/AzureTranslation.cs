@@ -4,7 +4,7 @@ using Microsoft.CognitiveServices.Speech.Translation;
 
 namespace LiveCaptionVN;
 
-public sealed class AzureTranslation(AzureSpeechSettings? settings = null)
+public sealed class AzureTranslation(AzureSpeechSettings? settings = null, string? language = null)
 {
     private SpeechTranslationConfig? config;
     private AudioStreamFormat? format;
@@ -26,13 +26,25 @@ public sealed class AzureTranslation(AzureSpeechSettings? settings = null)
     public async Task StartAsync()
     {
         var shared = settings ?? AzureSpeechSettings.Load();
-        config = SpeechTranslationConfig.FromSubscription(shared.Key, shared.Region);
-        config.SpeechRecognitionLanguage = "en-US";
+        string chosen = language ?? SourceLanguages.Selected;
+        AutoDetectSourceLanguageConfig? detect = null;
+        if (chosen == SourceLanguages.Auto)
+        {
+            // Translation with continuous language identification needs the universal v2 endpoint.
+            config = SpeechTranslationConfig.FromEndpoint(new Uri($"wss://{shared.Region}.stt.speech.microsoft.com/speech/universal/v2"), shared.Key);
+            config.SetProperty(PropertyId.SpeechServiceConnection_LanguageIdMode, "Continuous");
+            detect = AutoDetectSourceLanguageConfig.FromLanguages(SourceLanguages.All.Select(x => x.Azure).ToArray());
+        }
+        else
+        {
+            config = SpeechTranslationConfig.FromSubscription(shared.Key, shared.Region);
+            config.SpeechRecognitionLanguage = (SourceLanguages.Find(chosen) ?? SourceLanguages.English).Azure;
+        }
         config.AddTargetLanguage("vi");
         format = AudioStreamFormat.GetWaveFormatPCM(16000, 16, 1);
         push = AudioInputStream.CreatePushStream(format);
         input = AudioConfig.FromStreamInput(push);
-        recognizer = new TranslationRecognizer(config, input);
+        recognizer = detect is null ? new TranslationRecognizer(config, input) : new TranslationRecognizer(config, detect, input);
         recognizer.Recognizing += OnRecognizing;
         recognizer.Recognized += OnRecognized;
         recognizer.Canceled += OnCanceled;

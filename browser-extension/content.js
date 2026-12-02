@@ -1,32 +1,57 @@
 // Combine adjacent rolling lines, with a hard deadline for text that stays visible.
 const normalize = text => text.replace(/\s+/g, ' ').trim();
-const english = code => /^en(?:-|$)/i.test(code || '');
+// A language the app translates (English, Japanese, Korean, Chinese…).
+const supported = code => LiveCaptionSites.supported(code);
+const primary = code => String(code || '').split(/[-_]/)[0].toLowerCase();
+const languageTag = code => supported(code) && /^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8}){0,3}$/.test(code) ? code : null;
+// Language of the captions being observed now; each finalized cue keeps the one it was seen with.
+let cueLanguage = null;
+// A text track's language: its tag, else the language its label names ("日本語").
+const trackLanguage = track => track?.language || LiveCaptionSites.labelLanguage(track?.label) || '';
+// Identity of a text track, so cues and files of one track are never taken for another's.
+const trackKey = track => track ? [track.id || '', track.language || '', track.label || ''].join('|') : '';
 let busy = false, session, previous, visible = [], exact = new Map(), staleLines = [];
 const finishedExact = new Set();
 let segment = 0, outbox = [], generation = Date.now();
 // Full track captured by caption-track.js (YouTube) or site-captions.js (other sites);
 // sent once per session and track revision.
-let sentTrack = '', trackCache = { revision: '', pieces: null }, trackFailures = 0;
+let sentTrack = '', trackCache = { revision: '', pieces: null, lang: '', guess: '' }, trackFailures = 0;
 // A track longer than the video belongs to another video (for example a prefetched next episode).
 const fitsVideo = (pieces, video) => !Number.isFinite(video.duration) || video.duration <= 0 ||
   pieces.at(-1)[0] / 1000 <= video.duration + 120;
-function fullTrack(videoId, video) {
+// Caption files captured by caption-track.js (YouTube: one) or site-captions.js (other sites: one per language).
+let fileCache = { revision: '', files: [] };
+// The file in the language on screen; the first file while that language is not known yet.
+function fullTrack(videoId, video, displayed) {
   const node = document.getElementById('livecaptionvn-caption-cues');
   const revision = node?.dataset?.revision || '';
-  if (!revision.startsWith(videoId + ':') || revision === sentTrack) return null;
-  if (trackCache.revision !== revision) {
+  if (!revision.startsWith(videoId + ':')) return null;
+  if (fileCache.revision !== revision) {
     let parsed;
     try { parsed = JSON.parse(node.textContent); } catch {}
-    const pieces = parsed?.id === videoId && Array.isArray(parsed.pieces) && parsed.pieces.length ? parsed.pieces : null;
-    trackCache = { revision, pieces: pieces && fitsVideo(pieces, video) ? pieces : null };
+    const files = parsed?.id !== videoId ? [] : Array.isArray(parsed.tracks) ? parsed.tracks : [parsed];
+    fileCache = { revision, files: files.filter(file => Array.isArray(file?.pieces) && file.pieces.length) };
   }
+  const { files } = fileCache;
+  const language = file => file.lang || file.guess || '';
+  let index = !displayed ? 0 : files.findIndex(file => primary(language(file)) === primary(displayed));
+  if (index < 0 && displayed) index = files.findIndex(file => !language(file));
+  const file = files[index];
+  const chosen = `${revision}#${index}`;
+  // No file for the language on screen: the app drops its track, so a file chosen again later is sent again.
+  if (!file) { if (sentTrack.startsWith(revision + '#')) sentTrack = ''; return null; }
+  if (chosen === sentTrack) return null;
+  if (trackCache.revision !== chosen)
+    trackCache = { revision: chosen, pieces: fitsVideo(file.pieces, video) ? file.pieces : null,
+      lang: String(file.lang || ''), guess: String(file.guess || '') };
   return trackCache.pieces ? trackCache : null;
 }
 // Sites that hand the browser a <track>: its cues are the whole caption file.
 function textTrackCaptions(videoId, track, video) {
   const cues = Array.from(track?.cues || []);
   if (!cues.length) return null;
-  const revision = `${videoId}:track:${cues.length}:${cues.at(-1).endTime}`;
+  // Track identity too: two tracks translated from one timing have the same count and end.
+  const revision = `${videoId}:track:${trackKey(track)}:${cues.length}:${cues.at(-1).endTime}`;
   if (revision === sentTrack) return null;
   if (trackCache.revision !== revision) {
     const pieces = [];
@@ -37,7 +62,7 @@ function textTrackCaptions(videoId, track, video) {
       chars += text.length;
       pieces.push([Math.round(cue.startTime * 1000), Math.round(cue.endTime * 1000), text]);
     }
-    trackCache = { revision, pieces: pieces.length && fitsVideo(pieces, video) ? pieces : null };
+    trackCache = { revision, pieces: pieces.length && fitsVideo(pieces, video) ? pieces : null, lang: trackLanguage(track), guess: '' };
   }
   return trackCache.pieces ? trackCache : null;
 }
@@ -52,7 +77,7 @@ function pickVideo(site) {
   }
   return best;
 }
-// Sites without a caption language: on-screen text must look English before it is translated.
+// Sites without a caption language: on-screen text must be in a language the app translates.
 let shown = { id: '', texts: [], seen: false };
 let cluster = [], clusterSince = 0;
 const maxWait = 2400;
@@ -74,7 +99,7 @@ function reset() {
 }
 function add(text, observed, observedAt, timing = {}) {
   if (!text || text.length > 4000 || outbox.length >= 64) return null;
-  outbox.push({ id: ++segment, text, observed, observedAt, ...timing });
+  outbox.push({ id: ++segment, text, observed, observedAt, language: cueLanguage, ...timing });
   return segment;
 }
 function observeLines(rows, position, now, playing) {
@@ -152,9 +177,11 @@ async function sample() {
   }
   previous = { id: videoId, video, position, ad, seeking: video.seeking, now };
   const tracks = Array.from(video.textTracks || []);
-  // Other players may keep the track hidden and draw the cues themselves.
-  const track = tracks.find(track => (track.mode === 'showing' || !youtube && track.mode === 'hidden') &&
-    (english(track.language) || /english/i.test(track.label || '')));
+  // The track the viewer turned on; other players may keep it hidden and draw the cues themselves,
+  // so a hidden track counts only when none is showing.
+  const usable = track => supported(trackLanguage(track));
+  const track = tracks.find(track => track.mode === 'showing' && usable(track)) ||
+    (!youtube && !tracks.some(track => track.mode === 'showing') ? tracks.find(track => track.mode === 'hidden' && usable(track)) : undefined);
   const button = youtube ? document.querySelector('.ytp-subtitles-button') : null;
   let metadata;
   if (youtube) try { metadata = JSON.parse(document.getElementById('livecaptionvn-caption-track')?.textContent); } catch {}
@@ -172,30 +199,41 @@ async function sample() {
       if (rows.length) break;
     }
   }
-  let notEnglish = false;
+  let unsupportedText = false, guessed = null;
   if (!youtube) {
     if (shown.id !== videoId) shown = { id: videoId, texts: [], seen: false };
-    // A rolling window, so switching the player to English subtitles is picked up.
+    // A rolling window, so switching the player to another subtitle language is picked up.
     for (const row of rows) if (!shown.texts.includes(row.text)) shown.texts.push(row.text);
     shown.texts.splice(0, Math.max(0, shown.texts.length - 40));
-    notEnglish = !track && LiveCaptionSites.looksEnglish(shown.texts) === false;
-    if (notEnglish) rows = [];
+    guessed = track ? null : LiveCaptionSites.guessLanguage(shown.texts);
+    unsupportedText = !!guessed && !supported(guessed);
+    if (unsupportedText) rows = [];
     if (track || rows.length) shown.seen = true;
   }
   if (staleLines.length && rows.length === staleLines.length &&
       rows.every((row, i) => row.node === staleLines[i].node && row.text === staleLines[i].text))
     rows = [];
   else staleLines = [];
-  const fullCaptions = fullTrack(videoId, video) || (!youtube && track ? textTrackCaptions(videoId, track, video) : null);
+  // The language on screen: the showing track's tag, YouTube's active track, or the text. A downloaded
+  // caption file is used only when it is in that language: players may preload other languages.
+  const displayed = trackLanguage(track) || (youtube ? metadata?.language : guessed) || null;
+  const fullCaptions = fullTrack(videoId, video, displayed) ||
+    (!youtube && track ? textTrackCaptions(videoId, track, video) : null);
+  // Only a language the player or caption file declares; guesses are left to the app, whose picker can overrule them.
+  const captionLanguage = languageTag(fullCaptions?.lang) || languageTag(trackLanguage(track)) ||
+    (youtube ? languageTag(metadata?.language) : null);
+  // Lines still being assembled were seen in the old language: drop them rather than label them with the new one.
+  if (captionLanguage && cueLanguage && primary(captionLanguage) !== primary(cueLanguage)) { visible = []; cluster = []; }
+  cueLanguage = captionLanguage;
   if (!youtube && fullCaptions) shown.seen = true;
   // Pop-on captions disappear between lines; once seen, captions count as on.
   const enabled = !!track || button?.getAttribute('aria-pressed') === 'true' || (!button && rows.length > 0) ||
-    !youtube && shown.seen && !notEnglish;
+    !youtube && shown.seen && !unsupportedText;
   let captionStatus = 'waiting';
   if (ad || video.seeking) captionStatus = 'waiting';
-  else if (!track && (metadata?.available === false && !(enabled && english(metadata.language)) ||
+  else if (!track && (metadata?.available === false && !(enabled && supported(metadata.language)) ||
            button?.getAttribute('aria-disabled') === 'true' && !enabled)) captionStatus = 'unavailable';
-  else if (!enabled || !track && metadata?.language && !english(metadata.language)) captionStatus = 'enable';
+  else if (!enabled || !track && metadata?.language && !supported(metadata.language)) captionStatus = 'enable';
   else {
     const active = Array.from(track?.activeCues || []).filter(cue => cue.startTime <= position && position < cue.endTime);
     if (track) {
@@ -204,15 +242,16 @@ async function sample() {
       for (const cue of active) {
         const raw = cue.getCueAsHTML?.().textContent || cue.text || '';
         const text = normalize(youtube ? raw : LiveCaptionSites.tidy(raw));
-        const key = JSON.stringify([cue.id, cue.startTime]);
+        const key = JSON.stringify([trackKey(track), cue.id, cue.startTime]);
         if (finishedExact.has(key)) continue;
         next.set(key, { text, observed: exact.get(key)?.observed ?? position,
-          observedAt: exact.get(key)?.observedAt ?? now, start: cue.startTime, end: cue.endTime });
+          observedAt: exact.get(key)?.observedAt ?? now, start: cue.startTime, end: cue.endTime,
+          language: exact.has(key) ? exact.get(key).language : cueLanguage });
       }
       for (const [key, cue] of exact) {
         if (!next.has(key)) {
           finishedExact.add(key);
-          add(cue.text, cue.observed, cue.observedAt, { start: cue.start, end: cue.end });
+          add(cue.text, cue.observed, cue.observedAt, { start: cue.start, end: cue.end, language: cue.language });
         }
       }
       exact = next;
@@ -231,7 +270,7 @@ async function sample() {
   try {
     const response = await chrome.runtime.sendMessage({ type: 'state', session, state: {
       videoId, position, paused, rate: video.playbackRate, seeking: video.seeking, clock: Date.now(),
-      captionStatus, generation, liveCaptions: outbox.map(({ observedAt, ...cue }) =>
+      captionStatus, captionLanguage, generation, liveCaptions: outbox.map(({ observedAt, ...cue }) =>
         ({ ...cue, observedAgeMs: Math.max(0, now - observedAt) })),
       ...(fullCaptions && { captions: fullCaptions.pieces.map(([start, end, text]) => ({ start: start / 1000, end: end / 1000, text })) })
     } });

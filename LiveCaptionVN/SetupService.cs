@@ -7,7 +7,8 @@ using System.Text;
 
 namespace LiveCaptionVN;
 
-public enum SetupPack { YouTube, Live }
+/// <summary>Multilingual: the live pack plus multilingual Whisper, for speech other than English.</summary>
+public enum SetupPack { YouTube, Live, Multilingual }
 
 public sealed record SetupProgress(string Step, double Fraction, string? Detail);
 
@@ -68,10 +69,21 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
 
     async Task InstallCoreAsync(SetupPack pack, IProgress<SetupProgress> progress, CancellationToken token)
     {
+        // Read before the marker folder exists: packs installed by the setup scripts have no .done files and count
+        // as installed only while that folder is absent. Creating it must not make them look missing.
+        bool markerless = !Directory.Exists(Path.GetDirectoryName(MarkerPath("x"))!);
+        SetupPack[] scriptInstalled = !markerless ? [] : new[] { (SetupPack.Live, models.HasLivePack), (SetupPack.YouTube, models.HasYouTubePack) }
+            .Where(entry => entry.Item2).Select(entry => entry.Item1).ToArray();
+        // With the live pack in place, multilingual Whisper is the only thing left to fetch.
+        bool liveReady = pack == SetupPack.Multilingual && models.HasLivePack;
         try
         {
             Directory.CreateDirectory(Runtime);
             Directory.CreateDirectory(Path.GetDirectoryName(MarkerPath("x"))!);
+            // Now HasLivePack/HasYouTubePack read markers: record the script-installed steps as done.
+            foreach (var installed in scriptInstalled)
+                foreach (var step in BuildSteps(installed).Where(step => !File.Exists(MarkerPath(step.Marker))))
+                    File.WriteAllText(MarkerPath(step.Marker), "installed before the marker folder existed");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -80,9 +92,11 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         this.token = token;
         Log($"=== Cài đặt gói {pack} {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===");
 
-        var steps = BuildSteps(pack);
+        var steps = liveReady ? BuildSteps(pack).Where(s => s.Marker == WhisperSmallMarker).ToList() : BuildSteps(pack);
         bool StepDone(Step step) => File.Exists(MarkerPath(step.Marker)) || (step.AlreadyDone?.Invoke() ?? false);
-        long need = RequiredFreeBytes(pack);
+        // Only multilingual Whisper left to fetch (the live pack is in place): about 470 MB, not a full install.
+        long need = liveReady || pack == SetupPack.Multilingual && steps.Where(s => s.Marker != WhisperSmallMarker).All(StepDone)
+            ? 1L * 1024 * 1024 * 1024 : RequiredFreeBytes(pack);
         long free = steps.All(StepDone) ? long.MaxValue : host.FreeBytes(models.Root); // A no-op rerun needs no space.
         if (free < need)
         {
@@ -148,6 +162,13 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         }
         else
             list.Add(new("live-models", "Tải model Lồng tiếng", 50, _ => Exec("Tải model Lồng tiếng", BasePython, [Path.Combine(models.Scripts, "download_models.py")])));
+        if (pack == SetupPack.Multilingual)
+        {
+            // The marker alone is not enough: a deleted model file must be downloaded again.
+            if (!File.Exists(models.WhisperMultilingual))
+                try { File.Delete(MarkerPath(WhisperSmallMarker)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            list.Add(new(WhisperSmallMarker, "Tải Whisper đa ngôn ngữ", 25, DownloadWhisperSmall));
+        }
         return list;
     }
 
@@ -170,6 +191,26 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         }
         ZipFile.ExtractToDirectory(zip, Path.Combine(Runtime, "uv"), overwriteFiles: true);
         try { File.Delete(zip); } catch (IOException) { }
+    }
+
+    // Pinned like download_models.py: a changed upstream file fails the download instead of being loaded.
+    const string WhisperSmallMarker = "whisper-small";
+    const string WhisperSmallUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin";
+    public string WhisperSmallSha256 { get; init; } = "1BE3A9B2063867B937E64E2EC7483364A79917E157FA98C5D94B5C1FFFEA987B";
+
+    async Task DownloadWhisperSmall(Action<double> report)
+    {
+        string path = models.WhisperMultilingual;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Log("> " + WhisperSmallUrl);
+        await host.DownloadAsync(new Uri(WhisperSmallUrl), path, new Inline(report), token);
+        string actual;
+        await using (var stream = File.OpenRead(path)) actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, token));
+        if (!string.Equals(actual, WhisperSmallSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            try { File.Delete(path); } catch (IOException) { }
+            throw new UserMessageException("Tệp Whisper tải về không khớp mã kiểm tra SHA256 nên đã bị xóa. Hãy kiểm tra kết nối mạng rồi thử lại.");
+        }
     }
 
     async Task Exec(string title, string exe, IReadOnlyList<string> args)

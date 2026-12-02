@@ -1,4 +1,4 @@
-// Read the English caption track the player itself downloads when CC is on. Issues no requests.
+// Read the caption track (any language the app translates) the player itself downloads when CC is on. Issues no requests.
 (() => {
   const state = document.createElement('meta');
   state.id = 'livecaptionvn-caption-cues';
@@ -10,7 +10,8 @@
     try { address = new URL(url, location.href); } catch { return; }
     if (!/\/api\/timedtext$/.test(address.pathname)) return;
     const query = address.searchParams;
-    if (!/^en(?:-|$)/i.test(query.get('lang') || '') || query.get('tlang')) return;
+    // Original tracks in a language the app translates; YouTube's machine-translated tracks (tlang) are skipped.
+    if (!/^(en|ja|ko|zh|fr|de|es|ru|th|pt)(?:-|$)/i.test(query.get('lang') || '') || query.get('tlang')) return;
     const id = query.get('v');
     if (!/^[\w-]{6,64}$/.test(id || '')) return;
     let data;

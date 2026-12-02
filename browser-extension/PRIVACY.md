@@ -8,14 +8,14 @@ LiveCaptionVN • Đồng bộ video (tiện ích Chrome/Edge)
 
 Tiện ích chỉ chạy trên YouTube, Netflix, Udemy (cả Udemy Business) và Coursera.
 
-Giữ tạm trong trang: khi bạn bật phụ đề, trình phát của trang tự tải tệp phụ đề. Tiện ích giữ tạm bản phụ đề tiếng Anh đó ngay trong trang để có sẵn khi bạn bấm dịch.
+Giữ tạm trong trang: khi bạn bật phụ đề, trình phát của trang tự tải tệp phụ đề. Tiện ích giữ tạm bản phụ đề đó ngay trong trang để có sẵn khi bạn bấm dịch.
 - YouTube: tiện ích đọc phản hồi phụ đề của YouTube (`/api/timedtext`).
 - Netflix, Udemy, Coursera: tiện ích xem các phản hồi mà trang tải về và chỉ giữ lại những phản hồi là tệp phụ đề (WebVTT hoặc TTML) bằng tiếng Anh, hoặc đọc phụ đề trình phát đã gắn vào video. Với phản hồi dạng văn bản hoặc tệp nhỏ, tiện ích chỉ xem vài trăm byte đầu để nhận ra tệp phụ đề. Mọi phản hồi khác (video, dữ liệu tài khoản…) không được giữ lại và không được gửi đi.
 
 Bản phụ đề này chỉ nằm trong tab, không được lưu lại và mất khi bạn đóng hoặc tải lại trang. Tiện ích không gửi nó đi đâu cho tới khi bạn đã ghép nối với app và bấm "Dịch video này". Tiện ích không gửi thêm yêu cầu nào tới các trang trên.
 
 Dữ liệu tiện ích gửi đi, chỉ sau khi bạn đã ghép nối và bấm "Dịch video này" trên một trang video:
-- Phụ đề tiếng Anh mà trình phát đã tải cho video đó, hoặc phụ đề đang hiện trên màn hình.
+- Phụ đề (tiếng Anh, Nhật, Hàn, Trung, Pháp, Đức, Tây Ban Nha, Nga, Thái, Bồ Đào Nha) mà trình phát đã tải cho video đó, hoặc phụ đề đang hiện trên màn hình.
 - Mã video (ví dụ `netflix-81234567`), vị trí phát, trạng thái tạm dừng, tốc độ phát.
 
 Dữ liệu đó chỉ được gửi tới app LiveCaptionVN chạy trên chính máy tính của bạn, ở địa chỉ `127.0.0.1:18765`, kèm mã ghép nối bạn dán vào. Địa chỉ này không rời khỏi máy bạn. Tiện ích không liên lạc với máy chủ nào khác.
@@ -38,14 +38,14 @@ Liên hệ: https://github.com/quyvien/LiveCaptionVN-releases/issues
 
 The extension runs only on YouTube, Netflix, Udemy (including Udemy Business) and Coursera.
 
-Held in the page: when you turn on subtitles, the site's player downloads a caption file. The extension keeps that English caption track inside the page so it is ready when you click translate.
+Held in the page: when you turn on subtitles, the site's player downloads a caption file. The extension keeps that caption track inside the page so it is ready when you click translate.
 - YouTube: the extension reads YouTube's caption response (`/api/timedtext`).
-- Netflix, Udemy, Coursera: the extension looks at the responses the page downloads and keeps only those that are English caption files (WebVTT or TTML), or reads the caption track the player attached to the video. For text or small untyped responses the extension looks only at the first few hundred bytes to recognise a caption file. Every other response (video, account data and so on) is neither kept nor sent.
+- Netflix, Udemy, Coursera: the extension looks at the responses the page downloads and keeps only those that are caption files in a language the app translates (WebVTT or TTML), or reads the caption track the player attached to the video. For text or small untyped responses the extension looks only at the first few hundred bytes to recognise a caption file. Every other response (video, account data and so on) is neither kept nor sent.
 
 The track stays in the tab only, is never stored, and is gone when you close or reload the page. The extension sends it nowhere until you have paired with the app and clicked "Dịch video này" (Translate this video). It makes no extra requests to these sites.
 
 What the extension sends, only after you have paired and clicked "Dịch video này" on a video page:
-- The English captions the player has already downloaded for that video, or the captions shown on screen.
+- The captions (English, Japanese, Korean, Chinese, French, German, Spanish, Russian, Thai, Portuguese) the player has already downloaded for that video, or the captions shown on screen.
 - The video ID (for example `netflix-81234567`), playback position, paused state and playback speed.
 
 This data is sent only to the LiveCaptionVN app running on your own computer, at `127.0.0.1:18765`, together with the pairing code you pasted. That address never leaves your machine. The extension contacts no other server.

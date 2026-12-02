@@ -30,6 +30,10 @@ public partial class MainWindow : Window
     private bool closing;
     private bool setupPending;
     private SetupCard? setupCard;
+    private SetupCard? multilingualCard;
+    private bool multilingualPending;
+    private readonly Func<bool> multilingualPackPresent;
+    private readonly Func<SetupService> setupService;
     private bool allowClose;
     private bool stopRequested;
     private bool preparingReading;
@@ -38,9 +42,11 @@ public partial class MainWindow : Window
     public MainWindow() : this(mode => mode switch { 1 => new MockSession(), 3 => new LocalSession(), _ => new SystemAudioSession(mode == 2) }) { }
 
     internal MainWindow(Func<int, CaptionSession> createSession, Func<IReadbackAudio>? createReadbackAudio = null, bool revealAzureOptions = false,
-        Func<bool>? livePackPresent = null, Func<SetupService>? setupService = null)
+        Func<bool>? livePackPresent = null, Func<SetupService>? setupService = null, Func<bool>? multilingualPackPresent = null)
     {
         this.createSession = createSession;
+        this.multilingualPackPresent = multilingualPackPresent ?? (() => LocalModels.Discover().HasMultilingualPack);
+        this.setupService = setupService ?? (() => new SetupService(LocalModels.Discover()));
         builtInAudio = createReadbackAudio is null;
         this.createReadbackAudio = createReadbackAudio ?? CreateReadbackAudio;
         Resources.MergedDictionaries.Add(Theme.Resources);
@@ -61,10 +67,12 @@ public partial class MainWindow : Window
         Rail.Active = RailMode.Live;
         Rail.Navigate += mode => { Rail.Active = RailMode.Live; if (mode != RailMode.Live) _ = OpenVideoAsync(mode); };
         Rail.OverlayRequested += () => Overlay_Click(this, new RoutedEventArgs());
+        LanguageBox.ItemsSource = SourceLanguages.Choices;
+        LanguageBox.SelectedValue = SourceLanguages.Selected;
         UpdateModeControls();
         if (!(livePackPresent ?? (() => LocalModels.Discover().HasLivePack))())
         {
-            var card = setupCard = new SetupCard(SetupPack.Live, setupService ?? (() => new SetupService(LocalModels.Discover())));
+            var card = setupCard = new SetupCard(SetupPack.Live, this.setupService);
             SetupHost.Margin = new Thickness(28, 18, 28, 0);
             SetupHost.Children.Add(card);
             setupPending = true; StartButton.IsEnabled = false;
@@ -73,10 +81,12 @@ public partial class MainWindow : Window
             {
                 setupPending = false; card.Visibility = Visibility.Collapsed; SetupHost.Margin = new Thickness(0);
                 StartButton.IsEnabled = !closing; UpdateModeControls();
-                StatusText.Text = "Đã cài xong. Phát âm thanh tiếng Anh bất kỳ trên máy, rồi bấm Bắt đầu.";
+                StatusText.Text = $"Đã cài xong. Phát âm thanh {SourceLanguages.SelectedPhrase} trên máy, rồi bấm Bắt đầu.";
+                UpdateLanguageSetup();
             };
         }
         uiReady = true;
+        UpdateLanguageSetup();
         Loaded += (_, _) => _ = UpdateCheck.RunAsync((text, restart) => Dispatcher.BeginInvoke(() => Rail.ShowUpdateNotice(text, restart)));
         UpdateRailSummary();
         UpdatePrivacy();
@@ -111,17 +121,52 @@ public partial class MainWindow : Window
             videoWindow.Width = Math.Max(Width, videoWindow.MinWidth); videoWindow.Height = Math.Max(Height, videoWindow.MinHeight);
         }
         else videoWindow.WindowState = WindowState;
-        videoWindow.Closed += (_, _) => { videoWindow = null; if (!closing) { Show(); Activate(); } };
+        videoWindow.Closed += (_, _) => { videoWindow = null; LanguageBox.SelectedValue = SourceLanguages.Selected; if (!closing) { Show(); Activate(); } };
         videoWindow.Fallback += () => { ModeBox.SelectedIndex = 3; StatusText.Text = "Phát video, rồi bấm Bắt đầu để phiên dịch trực tiếp."; Show(); Activate(); };
         videoWindow.Show();
-        setupCard?.Cancel(); // A hidden window must not keep installing; the video window has its own card.
+        setupCard?.Cancel(); multilingualCard?.Cancel(); // A hidden window must not keep installing; the video window has its own card.
         Hide();
         videoWindow.ShowMode(mode);
     }
 
     private void Mode_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (uiReady) { UpdateModeControls(); UpdatePrivacy(); }
+        if (uiReady) { UpdateModeControls(); UpdatePrivacy(); UpdateLanguageSetup(); }
+    }
+
+    private void Language_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!uiReady || LanguageBox.SelectedValue is not string code) return;
+        SourceLanguages.Selected = code;
+        UpdateLanguageSetup();
+        if (session is null && !setupPending && !multilingualPending)
+            StatusText.Text = $"Sẵn sàng — phát âm thanh {SourceLanguages.SelectedPhrase} trên máy, rồi bấm Bắt đầu.";
+    }
+
+    // On-device listening in a language other than English needs multilingual Whisper: offer it as a card.
+    private void UpdateLanguageSetup()
+    {
+        if (!uiReady) return;
+        bool needed = ModeBox.SelectedIndex == 3 && !setupPending
+            && LocalSpeechEngine.NeedsMultilingual(SourceLanguages.Selected) && !multilingualPackPresent();
+        if (needed && multilingualCard is null)
+        {
+            var card = multilingualCard = new SetupCard(SetupPack.Multilingual, setupService);
+            SetupHost.Children.Add(card);
+            card.Installed += () => { multilingualPending = false; UpdateLanguageSetup();
+                StatusText.Text = $"Đã cài xong. Phát âm thanh {SourceLanguages.SelectedPhrase} trên máy, rồi bấm Bắt đầu."; };
+        }
+        if (multilingualCard is not null)
+        {
+            if (!needed) multilingualCard.Cancel();
+            multilingualCard.Visibility = needed ? Visibility.Visible : Visibility.Collapsed;
+        }
+        bool wasPending = multilingualPending;
+        multilingualPending = needed;
+        SetupHost.Margin = needed || setupPending ? new Thickness(28, 18, 28, 0) : new Thickness(0);
+        if (session is null) StartButton.IsEnabled = !closing && !setupPending && !needed;
+        if (needed && !wasPending && session is null)
+            StatusText.Text = $"Cần cài Whisper đa ngôn ngữ để nghe {SourceLanguages.SelectedPhrase}.";
     }
 
     private void UpdateModeControls()
@@ -185,13 +230,13 @@ public partial class MainWindow : Window
         if (!await transition.WaitAsync(0)) return;
         try
         {
-            if (session is not null || closing || setupPending) return;
+            if (session is not null || closing || setupPending || multilingualPending) return;
             if (videoWindow is not null) { StatusText.Text = "Đóng cửa sổ Xem video trước khi phiên dịch trực tiếp."; return; }
             Diagnostics.Mark("live_start");
             stopRequested = false;
             preparingReading = ReadCheck.IsChecked == true;
             earlySpeech.Clear();
-            StartButton.IsEnabled = false; ModeBox.IsEnabled = false; StopButton.IsEnabled = true;
+            StartButton.IsEnabled = false; ModeBox.IsEnabled = false; LanguageBox.IsEnabled = false; StopButton.IsEnabled = true;
             Rail.SetState(RailMode.Live, "Đang chạy phiên");
             int mode = ModeBox.SelectedIndex;
             StatusText.Text = mode == 2 ? "Đang kết nối — Azure Speech…" : mode == 3 ? "Đang nạp model trên máy…" : "Đang khởi động…";
@@ -284,7 +329,7 @@ public partial class MainWindow : Window
     private void SetIdle()
     {
         LevelBar.Value = 0; LevelText.Text = "0%";
-        StartButton.IsEnabled = !closing && !setupPending; ModeBox.IsEnabled = !closing; StopButton.IsEnabled = false;
+        StartButton.IsEnabled = !closing && !setupPending && !multilingualPending; ModeBox.IsEnabled = LanguageBox.IsEnabled = !closing; StopButton.IsEnabled = false;
         DeviceText.Text = "Không thu âm.";
         Rail.SetState(RailMode.Live, "Mọi âm thanh trên máy");
         sessionClock.Stop(); activity.Reset();
@@ -318,7 +363,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true; StartButton.IsEnabled = false;
-        setupCard?.Cancel();
+        setupCard?.Cancel(); multilingualCard?.Cancel();
         overlay?.Close();
         if (videoWindow is not null) await videoWindow.ShutdownAsync();
         session?.RequestStop();

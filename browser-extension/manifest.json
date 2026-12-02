@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LiveCaptionVN • Đồng bộ video",
-  "version": "0.7.0",
-  "description": "Gửi phụ đề tiếng Anh mà trình phát YouTube, Netflix, Udemy hoặc Coursera đã tải, cùng vị trí phát, tới LiveCaptionVN trên máy.",
+  "version": "0.8.0",
+  "description": "Gửi phụ đề (Anh, Nhật, Hàn, Trung…) và vị trí phát của YouTube, Netflix, Udemy, Coursera tới app LiveCaptionVN trên máy.",
   "permissions": [
     "storage",
     "tabCapture",

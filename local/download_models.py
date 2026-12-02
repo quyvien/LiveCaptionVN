@@ -16,11 +16,13 @@ root = pathlib.Path(os.environ.get("LIVECAPTIONVN_DATA") or pathlib.Path(__file_
 models = root / "models"
 parser = argparse.ArgumentParser()
 parser.add_argument("--sample", action="store_true")
+parser.add_argument("--multilingual", action="store_true", help="also fetch Whisper small for speech other than English")
 args = parser.parse_args()
 
 NLLB_REVISION = "f8d333a098d19b4fd9a8b18f94170487ad3f821d"
 NLLB_WEIGHTS_SHA256 = "c266c2cfd19758b6d09c1fc31ecdf1e485509035f6b51dfe84f1ada83eefcc42"
 WHISPER_SHA256 = "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+WHISPER_SMALL_SHA256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
 PIPER_SHA256 = {
     "vi_VN-vais1000-medium.onnx": "ec7c89e2c85f4d1edc24b6120c18aaf1bda614f06b511567eb9c7c0de15e2dab",
     "vi_VN-vais1000-medium.onnx.json": "fafb9da1354ed4b77c31af228ed41fb41cd825c14cffa105454b25e6ae751ee0",
@@ -55,6 +57,9 @@ def fetch(url, destination, expected):
 
 fetch("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
       models / "whisper" / "ggml-base.en.bin", WHISPER_SHA256)
+if args.multilingual:
+    fetch("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+          models / "whisper" / "ggml-small.bin", WHISPER_SMALL_SHA256)
 print("Downloading NLLB-200 distilled 600M (CC-BY-NC-4.0, personal/research use)", flush=True)
 nllb = models / "nllb-200-distilled-600M"
 snapshot_download("facebook/nllb-200-distilled-600M", revision=NLLB_REVISION, local_dir=str(nllb), token=False,

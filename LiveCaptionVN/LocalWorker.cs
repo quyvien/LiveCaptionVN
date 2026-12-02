@@ -75,14 +75,15 @@ public sealed class LocalWorker : IAsyncDisposable
         if (!result.RootElement.TryGetProperty("ready", out var ok) || !ok.GetBoolean())
             throw new UserMessageException($"Không nạp được {modelName}. Mở trang {(youtubeRuntime ? "YouTube & web" : "Nghe trực tiếp (hoặc Video & SRT)")} và bấm “Tải và cài đặt” hoặc “Thử lại”.");
     }
-    public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null)
+    /// <summary>source: the NLLB code of the text's language for "translate" (English when null).</summary>
+    public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null, string? source = null)
     {
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
             if (process is null || process.HasExited) throw new UserMessageException("Runtime trên máy đã dừng. Bấm Bắt đầu để mở phiên mới.");
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice })).ConfigureAwait(false);
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice, src = source })).ConfigureAwait(false);
             // Drain canceled replies so the next request reads its own response.
             string? line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();

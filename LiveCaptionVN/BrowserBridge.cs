@@ -10,10 +10,11 @@ namespace LiveCaptionVN;
 
 public sealed record BrowserCue(double Start, double End, string Text);
 public sealed record BrowserLiveCue(long Id, string Text, double Observed, double? Start = null, double? End = null,
-    long? Continues = null, double? ObservedAgeMs = null);
+    long? Continues = null, double? ObservedAgeMs = null, string? Language = null); // Language: as seen when observed.
 public sealed record BrowserSnapshot(string VideoId, double Position, bool Paused, double Rate, bool Seeking,
     BrowserCue[]? Captions = null, string? CaptionStatus = null, Guid SessionId = default, bool Started = false,
-    bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null, BrowserPitch[]? Pitch = null);
+    bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null, BrowserPitch[]? Pitch = null,
+    string? CaptionLanguage = null); // BCP-47 tag of the captions when the player or caption file names it (e.g. "ja").
 // The original speaker's pitch at a video position, measured by the extension from the tab's audio
 // (voiced quarter-second frames only). The audio itself never leaves the browser.
 public sealed record BrowserPitch(double Position, double Hz);
@@ -85,6 +86,7 @@ public sealed class BrowserBridge : IAsyncDisposable
     // Constant-time comparison: response timing reveals nothing about the pairing code.
     internal bool TokenMatches(string? candidate) => candidate is not null &&
         CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate), Encoding.ASCII.GetBytes(Token));
+    static bool IsLanguageTag(string tag) => tag.Length <= 35 && Regex.IsMatch(tag, @"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8}){0,3}$");
     public static bool IsValid(BrowserSnapshot state)
     {
         if (state.Started || state.Stopped)
@@ -93,6 +95,7 @@ public sealed class BrowserBridge : IAsyncDisposable
         && double.IsFinite(state.Position) && state.Position is >= 0 and <= 604800
         && double.IsFinite(state.Rate) && state.Rate is >= .1 and <= 16
         && (state.CaptionStatus?.Length ?? 0) <= 200
+        && (state.CaptionLanguage is null || IsLanguageTag(state.CaptionLanguage))
         && (state.Captions is null || state.Captions.Length <= 20000 && state.Captions.All(x =>
             x is not null && double.IsFinite(x.Start) && double.IsFinite(x.End) && x.Start >= 0 && x.End > x.Start && x.End <= 604800
             && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000))
@@ -101,6 +104,7 @@ public sealed class BrowserBridge : IAsyncDisposable
                 x is not null && x.Id > 0 && (x.Continues is null || x.Continues > 0 && x.Continues < x.Id)
                 && !string.IsNullOrWhiteSpace(x.Text) && x.Text.Length <= 4000
                 && (x.ObservedAgeMs is null || x.ObservedAgeMs is >= 0 and <= 604800000)
+                && (x.Language is null || IsLanguageTag(x.Language))
                 && double.IsFinite(x.Observed) && x.Observed is >= 0 and <= 604800
                 && (x.Start is null && x.End is null || x.Start is >= 0 && x.End is <= 604800 && x.End > x.Start)))
         && (state.Pitch is null || state.Pitch.Length <= 400 && state.Pitch.All(x =>
