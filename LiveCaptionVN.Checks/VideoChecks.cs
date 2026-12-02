@@ -41,16 +41,17 @@ internal static class VideoChecks
         // B may start in this Tick (if A's cancellation completes inline) or in the next one.
         await UntilTick(3.15, true, 1, () => fake.Canceled > canceledBeforeSeek && fake.Active == 1 && fake.Played.Last() == "B");
         check(fake.MaxActive == 1, "Seek forward cancels old audio before starting the new cue");
+        // Rate change and seek back restart a cue at once when the old playback's cancellation
+        // completes inline, otherwise on the next Tick. Waiting for Active == 0 in between would sit
+        // out the restarted cue's own deadline, after which the cue is spent and never plays again.
+        int canceledBeforeRate = fake.Canceled, playedBeforeRate = fake.Played.Count;
         engine.Tick(3.3, true, 2);
-        await ReadbackChecks.Until(() => fake.Active == 0);
-        engine.Tick(3.4, true, 2);
-        await UntilTick(3.4, true, 2, () => fake.Active == 1);
+        await UntilTick(3.4, true, 2, () => fake.Canceled > canceledBeforeRate && fake.Played.Count > playedBeforeRate && fake.Active == 1);
         check(fake.Played.Last() == "B" && fake.MaxActive == 1, "Rate change rebuilds current playback deadline without overlap");
+        int canceledBeforeBack = fake.Canceled;
         engine.Tick(1.5, true, 1, true);
-        await ReadbackChecks.Until(() => fake.Active == 0);
-        engine.Tick(1.55, true, 1);
-        await UntilTick(1.55, true, 1, () => fake.Active == 1);
-        check(fake.Played.Last() == "A", "Seek backward makes previous cues eligible again");
+        await UntilTick(1.55, true, 1, () => fake.Canceled > canceledBeforeBack && fake.Active == 1 && fake.Played.Last() == "A");
+        check(fake.MaxActive == 1, "Seek backward makes previous cues eligible again");
         engine.SetReading(false);
         await ReadbackChecks.Until(() => fake.Active == 0);
         engine.Tick(6.1, true, 1);
