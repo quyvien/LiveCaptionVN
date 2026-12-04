@@ -195,7 +195,8 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
 
     // Pinned like download_models.py: a changed upstream file fails the download instead of being loaded.
     const string WhisperSmallMarker = "whisper-small";
-    const string WhisperSmallUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin";
+    // Pinned to a commit (same as download_models.py WHISPER_REVISION), never a moving branch.
+    const string WhisperSmallUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin";
     public string WhisperSmallSha256 { get; init; } = "1BE3A9B2063867B937E64E2EC7483364A79917E157FA98C5D94B5C1FFFEA987B";
 
     async Task DownloadWhisperSmall(Action<double> report)
