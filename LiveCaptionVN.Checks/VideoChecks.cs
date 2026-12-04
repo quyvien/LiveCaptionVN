@@ -159,13 +159,25 @@ internal static class VideoChecks
         static BrowserPitch[] Voiced(double from, double to, double hz)
             => Enumerable.Range(0, (int)Math.Round((to - from) / .25)).Select(i => new BrowserPitch(from + i * .25, hz)).ToArray();
         var gender = new VoiceGenderTracker();
-        check(!gender.Add(Voiced(0, 1, 120)) && gender.Female is null && gender.Voice == VieNeuReadbackAudio.DefaultVoice,
-            "Voice tracker waits for 1.5 s of voiced speech before deciding");
-        check(gender.Add(Voiced(1, 2, 125)) && gender.Female == false, "A low-pitched speaker selects the male voice");
-        check(!gender.Add(Voiced(2, 6, 165)) && gender.Female == false, "Pitch near the boundary keeps the current voice");
-        check(gender.Add(Voiced(6, 9, 215)) && gender.Female == true && gender.Voice == VieNeuReadbackAudio.FemaleVoice,
-            "A woman speaking for a few seconds switches to the female voice");
-        check(!gender.Add(Voiced(9, 9.5, 120)) && gender.Female == true, "Half a second of a low voice does not switch back");
+        check(!gender.Add(Voiced(0, 2, 120)) && gender.Female is null && gender.Voice == VieNeuReadbackAudio.DefaultVoice,
+            "Voice tracker waits for 10 voiced frames before deciding");
+        check(gender.Add(Voiced(2, 3, 125)) && gender.Female == false, "A low-pitched speaker selects the male voice");
+        check(!gender.Add(Voiced(3, 7, 165)) && gender.Female == false, "Pitch near the boundary keeps the current voice");
+        check(gender.Add(Voiced(7, 12, 215)) && gender.Female == true && gender.Voice == VieNeuReadbackAudio.FemaleVoice,
+            "A woman speaking for about five voiced seconds switches to the female voice");
+        check(!gender.Add(Voiced(12, 13, 120)) && gender.Female == true, "A second of a low voice does not switch back");
+
+        // Background music reads as a high "voice" (about 260 Hz, measured with the extension's detector on a
+        // real song). One man talking over music used to flip between voices every few seconds.
+        var overMusic = new VoiceGenderTracker();
+        bool flipped = false;
+        for (double at = 0; at < 120; at += 4.5)
+        {
+            flipped |= overMusic.Add(Voiced(at, at + 2.5, 118)) && overMusic.Female == true;
+            flipped |= overMusic.Add(Voiced(at + 2.5, at + 4.5, 260)) && overMusic.Female == true;
+        }
+        check(!flipped && overMusic.Female == false,
+            "One man talking with music between his sentences keeps the male voice for the whole video");
         gender.Reset();
         check(gender.Female is null && gender.MedianHz is null, "A new video starts with no voice decision");
 
