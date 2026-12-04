@@ -217,10 +217,30 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
     async Task Exec(string title, string exe, IReadOnlyList<string> args)
     {
         Log("> " + exe + " " + string.Join(" ", args));
+        var output = new List<string>();
         int code;
-        try { code = await host.RunAsync(exe, args, ChildEnv(), Log, token); }
+        try { code = await host.RunAsync(exe, args, ChildEnv(), line => { Log(line); lock (output) output.Add(line); }, token); }
         catch (System.ComponentModel.Win32Exception ex) { throw new UserMessageException($"Bước \"{title}\" không chạy được ({ex.Message}). Chi tiết trong {LogPath}."); }
-        if (code != 0) throw new UserMessageException($"Bước \"{title}\" thất bại (mã lỗi {code}). Chi tiết trong {LogPath}. Hãy kiểm tra kết nối mạng rồi thử lại.");
+        if (code != 0) { lock (output) throw new UserMessageException(DescribeFailure(title, code, output, LogPath)); }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ErrorLine = new(
+        @"error|mismatch|failed|exception|denied|not found|no space|cannot|could not", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    static readonly System.Text.RegularExpressions.Regex NetworkLine = new(
+        @"timed? ?out|connection|getaddrinfo|name resolution|resolve host|ssl|certificate|network|urlopen|http(s)? ?error|\b50[234]\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The failure in the user's terms: the step, the tool's own error line, and a hint that fits it.
+    /// Only a network error asks to check the connection; anything else would send the user the wrong way.</summary>
+    internal static string DescribeFailure(string title, int code, IReadOnlyList<string> output, string logPath)
+    {
+        var lines = output.Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+        string? reason = lines.LastOrDefault(ErrorLine.IsMatch) ?? lines.LastOrDefault();
+        if (reason is { Length: > 220 }) reason = reason[..217] + "…";
+        string hint = reason is not null && NetworkLine.IsMatch(reason)
+            ? "Hãy kiểm tra kết nối mạng rồi thử lại."
+            : "Hãy thử lại; nếu vẫn lỗi, gửi kèm tệp nhật ký khi báo lỗi.";
+        return $"Bước \"{title}\" thất bại (mã lỗi {code})" + (reason is null ? "." : $": {reason}") + $" Chi tiết trong {logPath}. {hint}";
     }
 
     readonly object logLock = new();

@@ -7,6 +7,11 @@ internal static class LanguageChecks
     {
         check(SourceLanguages.All.Count == 10 && SourceLanguages.All.Select(x => x.Code).Distinct().Count() == 10,
             "Ten source languages, the most Azure continuous language identification accepts");
+        // A screen reader names a ComboBox item by ToString(); a KeyValuePair read as "[en, Tiếng Anh]".
+        check(SourceLanguages.Choices[0].ToString() == "Tự nhận diện" && SourceLanguages.Choices[1].ToString() == "Tiếng Anh"
+            && SourceLanguages.Choices[1].Code == "en" && SourceLanguages.Choices.Count == 11,
+            "Language picker items are named by their label for screen readers");
+        RunFailureMessages(check);
         check(SourceLanguages.Find("ja-JP")?.Nllb == "jpn_Jpan" && SourceLanguages.Find("zh-Hans")?.Code == "zh"
             && SourceLanguages.Find("pt_BR")?.Code == "pt" && SourceLanguages.Find("en-US")?.IsEnglish == true
             && SourceLanguages.Find("vi") is null && SourceLanguages.Find("it") is null && SourceLanguages.Find(null) is null,
@@ -44,6 +49,28 @@ internal static class LanguageChecks
     }
 
     sealed class Sync<T>(Action<T> handler) : IProgress<T> { public void Report(T value) => handler(value); }
+
+    // Real tool output from failed installs on 2026-12-04, plus a network failure.
+    static void RunFailureMessages(Action<bool, string> check)
+    {
+        const string log = @"C:\data\setup.log", network = "kiểm tra kết nối mạng";
+        string uv = SetupService.DescribeFailure("Cài Python cục bộ", 2, [
+            "Downloading cpython-3.11.18-windows-x86_64-none (download) (24.3MiB)",
+            " Downloaded cpython-3.11.18-windows-x86_64-none (download)",
+            "error: Missing expected target directory for Python minor version link at `C:\\x\\cpython-3.11.18-windows-x86_64-none`"], log);
+        string checksum = SetupService.DescribeFailure("Tải model Lồng tiếng", 1, [
+            "Downloading vi_VN-vais1000-medium.onnx",
+            "Checksum mismatch for vi_VN-vais1000-medium.onnx.partial; the file was removed. Run setup again."], log);
+        string offline = SetupService.DescribeFailure("Tải model Lồng tiếng", 1, [
+            "Downloading ggml-base.en.bin", "urllib.error.URLError: <urlopen error [Errno 11001] getaddrinfo failed>"], log);
+        string silent = SetupService.DescribeFailure("Tạo môi trường Python", 3, [], log);
+        check(uv.Contains("Missing expected target directory") && !uv.Contains(network)
+            && checksum.Contains("Checksum mismatch") && !checksum.Contains(network) && checksum.Contains(log),
+            "A failed setup step quotes the tool's own error and does not blame the network for a non-network error");
+        check(offline.Contains("getaddrinfo failed") && offline.Contains(network)
+            && silent.Contains("(mã lỗi 3).") && !silent.Contains(network),
+            "Only a network error asks to check the connection; a step with no output still names its exit code");
+    }
 
     static void RunMultilingualSetup(Action<bool, string> check)
     {

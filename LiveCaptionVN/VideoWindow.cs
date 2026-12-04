@@ -118,7 +118,7 @@ public sealed class VideoWindow : Window
     private System.Windows.Data.ListCollectionView? historyView;
     private readonly ComboBox languageBox = new()
     {
-        Width = 150, Margin = new Thickness(0, 0, 10, 0), DisplayMemberPath = "Value", SelectedValuePath = "Key",
+        Width = 150, Margin = new Thickness(0, 0, 10, 0), DisplayMemberPath = "Name", SelectedValuePath = "Code",
         ItemsSource = SourceLanguages.Choices,
         ToolTip = "Ngôn ngữ của phụ đề gốc. Phụ đề của trình phát đã ghi ngôn ngữ thì app theo đó; Tự nhận diện đoán từ nội dung."
     };
