@@ -165,7 +165,15 @@ internal static class SetupChecks
         string worker = File.ReadAllText(Path.Combine(source, "LocalWorker.cs")) + File.ReadAllText(Path.Combine(source, "LocalModels.cs"));
         check(!worker.Contains("Setup-LocalMode.ps1") && !worker.Contains("Setup-YouTubeLocal.ps1") && worker.Contains("“Tải và cài đặt” hoặc “Thử lại”"),
             "Missing-model errors point to the setup card, not unshipped PowerShell scripts");
-        string temp = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-setup-" + Guid.NewGuid().ToString("N"));
+        // Every model download is pinned by SHA-256, so its URL must name a fixed commit: on a moving branch
+        // an upstream retrain replaces the file and every new install fails the checksum (Piper, 2026-11-20).
+        string local = Path.Combine(source, "..", "local");
+        var downloads = new[] { Path.Combine(source, "SetupService.cs"), Path.Combine(local, "download_models.py"),
+            Path.Combine(local, "download_youtube_models.py") }.Select(File.ReadAllText).ToArray();
+        check(downloads.All(text => !System.Text.RegularExpressions.Regex.IsMatch(text, @"huggingface\.co/[^""\s]+/resolve/(main|master)/"))
+            && downloads[1].Contains("resolve/{PIPER_REVISION}/") && downloads[1].Contains("resolve/{WHISPER_REVISION}/"),
+            "Model downloads name a fixed Hugging Face commit, never a moving branch");
+        string temp =Path.Combine(Path.GetTempPath(), "LiveCaptionVN-setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         string? oldHome = Environment.GetEnvironmentVariable("LIVECAPTIONVN_HOME");
         try

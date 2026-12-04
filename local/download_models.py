@@ -21,6 +21,10 @@ args = parser.parse_args()
 
 NLLB_REVISION = "f8d333a098d19b4fd9a8b18f94170487ad3f821d"
 NLLB_WEIGHTS_SHA256 = "c266c2cfd19758b6d09c1fc31ecdf1e485509035f6b51dfe84f1ada83eefcc42"
+# Hugging Face commits holding the exact files below. Never download from a moving branch such as
+# main: upstream retrains replace files in place, and the SHA-256 check then fails for every new user.
+WHISPER_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
+PIPER_REVISION = "42301ec547bc2939386cf0ae9f9050ca05b1d3af"  # before the 2026-11-20 vi_VN vais1000 retrain
 WHISPER_SHA256 = "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
 WHISPER_SMALL_SHA256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
 PIPER_SHA256 = {
@@ -55,10 +59,10 @@ def fetch(url, destination, expected):
     temporary.replace(destination)
 
 
-fetch("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+fetch(f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_REVISION}/ggml-base.en.bin",
       models / "whisper" / "ggml-base.en.bin", WHISPER_SHA256)
 if args.multilingual:
-    fetch("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+    fetch(f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_REVISION}/ggml-small.bin",
           models / "whisper" / "ggml-small.bin", WHISPER_SMALL_SHA256)
 print("Downloading NLLB-200 distilled 600M (CC-BY-NC-4.0, personal/research use)", flush=True)
 nllb = models / "nllb-200-distilled-600M"
@@ -66,7 +70,7 @@ snapshot_download("facebook/nllb-200-distilled-600M", revision=NLLB_REVISION, lo
                   allow_patterns=["config.json", "generation_config.json", "pytorch_model.bin", "sentencepiece.bpe.model",
                                   "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "README.md"])
 verify(nllb / "pytorch_model.bin", NLLB_WEIGHTS_SHA256)
-base = "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/"
+base = f"https://huggingface.co/rhasspy/piper-voices/resolve/{PIPER_REVISION}/vi/vi_VN/vais1000/medium/"
 for name, expected in PIPER_SHA256.items():
     fetch(base + name, models / "piper" / name, expected)
 if args.sample:
