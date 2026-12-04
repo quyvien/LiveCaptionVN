@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <!-- ThemeMode (Fluent) is marked experimental in WPF. -->
     <StartupObject>LiveCaptionVN.Program</StartupObject>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <!-- Logo: branding/logo.svg, rebuilt with node branding/build-icons.mjs -->
     <ApplicationIcon>LiveCaptionVN.ico</ApplicationIcon>
