@@ -50,7 +50,7 @@
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="0,0,22,6" VerticalAlignment="Center">
        <TextBlock Text="Ngôn ngữ nói" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-       <ComboBox x:Name="LanguageBox" Width="170" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="Language_Changed"
+       <ComboBox x:Name="LanguageBox" Width="170" DisplayMemberPath="Name" SelectedValuePath="Code" SelectionChanged="Language_Changed"
                  ToolTip="Ngôn ngữ của âm thanh cần dịch sang tiếng Việt" AutomationProperties.Name="Ngôn ngữ nói"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="0,0,22,6" VerticalAlignment="Center">

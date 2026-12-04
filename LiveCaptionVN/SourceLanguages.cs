@@ -12,6 +12,12 @@ public sealed record SourceLanguage(string Code, string Name, string Azure, stri
     public override string ToString() => Name;
 }
 
+/// <summary>One entry of a language picker. Screen readers name a ComboBox item by its ToString(), so it is the label.</summary>
+public sealed record LanguageChoice(string Code, string Name)
+{
+    public override string ToString() => Name;
+}
+
 public static class SourceLanguages
 {
     public const string Auto = "auto";
@@ -80,9 +86,9 @@ public static class SourceLanguages
         ? "bất kỳ ngôn ngữ nào được hỗ trợ"
         : Find(Selected)!.Phrase;
 
-    /// <summary>Choices for a picker: Tự nhận diện first, then each language, as (code, label).</summary>
-    public static IReadOnlyList<KeyValuePair<string, string>> Choices { get; } =
-        [new(Auto, AutoName), .. All.Select(language => new KeyValuePair<string, string>(language.Code, language.Name))];
+    /// <summary>Choices for a picker: Tự nhận diện first, then each language.</summary>
+    public static IReadOnlyList<LanguageChoice> Choices { get; } =
+        [new(Auto, AutoName), .. All.Select(language => new LanguageChoice(language.Code, language.Name))];
 
     /// <summary>The language to translate text from: the tag the source gave, else the user's choice, else a guess from the text.</summary>
     public static SourceLanguage Resolve(string? tag, string text) =>
