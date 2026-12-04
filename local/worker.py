@@ -11,7 +11,7 @@ import io
 import wave
 import time
 import traceback
-from subtitle_translation import translate_subtitle
+from subtitle_translation import tidy_result, translate_subtitle
 
 def reply(value):
     print(json.dumps(value, ensure_ascii=False), flush=True)
@@ -50,8 +50,8 @@ def load_translation(root):
             raise ValueError("Unsupported source language.")
         if src == "eng_Latn":
             return {"text": translate_subtitle(text, translate)}
-        # The subtitle clean-up rules are written for English; other languages go to NLLB as they are.
-        return {"text": translate(" ".join(text.split()), src)}
+        # The subtitle clean-up rules are written for English; other languages only lose sound tags and loops.
+        return {"text": tidy_result(translate(tidy_result(" ".join(text.split())), src))}
 
     return run
 

@@ -57,7 +57,77 @@ def name_spans(text):
         i += 1
 
 
+# Auto captions keep stutters ("it's it's it's", "no no no no"); the translation models turn
+# them into long loops ("Không" 17 times). Collapse them before translating, and loops after.
+SOUND_TAG = re.compile(r"\[[^\]]*\]|[♪♫#]+")
+HESITATION = re.compile(r"(?<!\w)(?:uh+|um+|uhm|erm|hmm+)(?!\w),?", re.I)
+STUTTER = set("""
+    i i'm it it's the a an and so we we're you you're that that's to is but or of in on he she they
+    this my like if what there's can just
+""".split())
+EDGE = "\"'“”‘’.,!?;:…-–—()"
+
+
+def _core(word):
+    return word.strip(EDGE).lower()
+
+
+def _collapse(words, repeats_needed):
+    """Shrinks a run of the same 1–3 word group to one copy, keeping the run's final punctuation."""
+    i = 0
+    while i < len(words):
+        collapsed = False
+        for size in (1, 2, 3):
+            group = [_core(word) for word in words[i:i + size]]
+            if len(group) < size or not all(group):
+                continue
+            count = 1
+            while [_core(word) for word in words[i + count * size:i + (count + 1) * size]] == group:
+                count += 1
+            if count < repeats_needed(group):
+                continue
+            last = words[i + count * size - 1]
+            kept = words[i:i + size]
+            kept[-1] = kept[-1].rstrip(EDGE) + last[len(last.rstrip(EDGE)):]
+            words[i:i + count * size] = kept
+            collapsed = True
+            break
+        if not collapsed:
+            i += 1
+    return words
+
+
+def _speakable(text):
+    return any(character.isalnum() for character in text)
+
+
+def tidy_source(text):
+    cleaned = " ".join(HESITATION.sub("", SOUND_TAG.sub(" ", text)).split())
+    # Phrases said twice and words said three times are stutters; a doubled common word is too.
+    # Other doubles ("had had", "bye bye") are ordinary English.
+    words = _collapse(cleaned.split(), lambda group: 2 if len(group) > 1 or group[0] in STUTTER else 3)
+    cleaned = " ".join(words)
+    if not _speakable(cleaned):
+        cleaned = text
+    # The model reads a bare short line as a label ("No" -> "Tên:"); closed, it translates it ("Không.").
+    if len(cleaned.split()) <= 3 and cleaned[-1:].isalnum():
+        cleaned += "."
+    return cleaned
+
+
+def tidy_result(text):
+    """Removes symbols the model invents and loops it falls into. Vietnamese doubles ("từ từ") stay."""
+    cleaned = " ".join(re.sub(r"_{2,}", " ", SOUND_TAG.sub(" ", text)).split())
+    cleaned = re.sub(r"^[-–—]\s+", "", cleaned)  # the dialogue dash of the subtitles it was trained on
+    cleaned = " ".join(_collapse(cleaned.split(), lambda group: 3))
+    return cleaned if _speakable(cleaned) else text
+
+
 def translate_subtitle(source, translate, preserve_numbers=False):
+    return tidy_result(_translate_subtitle(tidy_source(" ".join(source.split())), translate, preserve_numbers))
+
+
+def _translate_subtitle(source, translate, preserve_numbers=False):
     text = " ".join(source.split())
     stripped = FILLER.sub("", SO_FILLER.sub("", text))
     if stripped:

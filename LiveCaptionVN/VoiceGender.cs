@@ -1,14 +1,17 @@
 namespace LiveCaptionVN;
 
 // Follows whether the original speaker sounds male or female from the pitch the extension measures,
-// so "Tự động" can read with a matching Vietnamese voice. A single speaker settles within a few
-// seconds; in a conversation the voice follows the newest speaker about one sentence late.
+// so "Tự động" can read with a matching Vietnamese voice. The detector also hears background music
+// (about 260 Hz on a real song), so one sentence of music must not switch the voice: the decision is
+// made on the last voiced frames and changes only when a clear majority of them points the other way.
+// One speaker keeps one voice; in a conversation the voice follows a new speaker after a few sentences.
 public sealed class VoiceGenderTracker
 {
-    // Adult speaking pitch: men mostly 85–180 Hz, women 165–255 Hz. A gap around ~165 Hz avoids
-    // flipping on a speaker who sits near the boundary.
+    // Adult speaking pitch: men mostly 85–180 Hz, women 165–255 Hz. Frames between the two count for neither.
     internal const double FemaleAbove = 175, MaleBelow = 155;
-    internal const double WindowSeconds = 4, MinVoicedSeconds = 1.5, FrameSeconds = .25;
+    // A voiced frame is a quarter second; one speaker gives about two per second of speech.
+    internal const int Window = 24, FirstDecision = 10;
+    internal const double FirstShare = .6, SwitchShare = .75;
     private readonly List<BrowserPitch> recent = [];
     public bool? Female { get; private set; }
     public double? MedianHz { get; private set; }
@@ -18,24 +21,29 @@ public sealed class VoiceGenderTracker
     // Returns true when the decision changed.
     public bool Add(IEnumerable<BrowserPitch> frames)
     {
+        bool? before = Female;
         foreach (var frame in frames.OrderBy(x => x.Position))
         {
             // A jump back (seek) starts a fresh window; the last decision stays until new evidence.
             if (recent.Count > 0 && frame.Position < recent[^1].Position - 1) recent.Clear();
             recent.Add(frame);
+            if (recent.Count > Window) recent.RemoveAt(0);
+            Decide();
         }
-        if (recent.Count == 0) return false;
-        double latest = recent[^1].Position;
-        recent.RemoveAll(x => x.Position < latest - WindowSeconds);
-        if (recent.Count * FrameSeconds < MinVoicedSeconds) return false;
+        return Female != before;
+    }
+
+    private void Decide()
+    {
+        if (recent.Count < FirstDecision) return;
         var sorted = recent.Select(x => x.Hz).Order().ToArray();
-        double median = sorted.Length % 2 == 1 ? sorted[sorted.Length / 2]
+        MedianHz = sorted.Length % 2 == 1 ? sorted[sorted.Length / 2]
             : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
-        MedianHz = median;
-        bool? next = median >= FemaleAbove ? true : median <= MaleBelow ? false : Female;
-        if (next is not bool female || female == Female) return false;
-        Female = female;
-        return true;
+        double high = recent.Count(x => x.Hz >= FemaleAbove) / (double)recent.Count;
+        double low = recent.Count(x => x.Hz <= MaleBelow) / (double)recent.Count;
+        double needed = Female is null ? FirstShare : SwitchShare;
+        if (Female != true && high >= needed) Female = true;
+        else if (Female != false && low >= needed) Female = false;
     }
 
     public string Voice => Female == true ? VieNeuReadbackAudio.FemaleVoice : VieNeuReadbackAudio.DefaultVoice;
