@@ -18,14 +18,18 @@ public sealed class VoiceGenderTracker
 
     public void Reset() { recent.Clear(); Female = null; MedianHz = null; }
 
+    // A seek lands where someone else may be speaking: judge from fresh frames, keeping the last decision
+    // until they say otherwise. A silence is not a seek (the same speaker usually resumes after it), so
+    // only the player's seek signal or a jump back on the video clock restarts the window.
+    public void Seeked() => recent.Clear();
+
     // Returns true when the decision changed.
     public bool Add(IEnumerable<BrowserPitch> frames)
     {
         bool? before = Female;
         foreach (var frame in frames.OrderBy(x => x.Position))
         {
-            // A jump back (seek) starts a fresh window; the last decision stays until new evidence.
-            if (recent.Count > 0 && frame.Position < recent[^1].Position - 1) recent.Clear();
+            if (recent.Count > 0 && frame.Position < recent[^1].Position - 1) Seeked();
             recent.Add(frame);
             if (recent.Count > Window) recent.RemoveAt(0);
             Decide();

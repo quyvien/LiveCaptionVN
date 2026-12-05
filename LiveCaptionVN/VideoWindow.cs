@@ -695,6 +695,7 @@ public sealed class VideoWindow : Window
             browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video " + BrowserSites.Name(browserId);
             speakerGender.Reset(); UpdateEffectiveVoice();
         }
+        else if (snapshot.Seeking) speakerGender.Seeked();
         if (snapshot.Pitch is { Length: > 0 } pitch && speakerGender.Add(pitch))
         {
             UpdateEffectiveVoice();
