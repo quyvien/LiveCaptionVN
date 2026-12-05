@@ -40,6 +40,24 @@ class SourceClean(unittest.TestCase):
     def test_ordinary_text_is_unchanged(self):
         self.assertEqual(translate_subtitle("We had had enough of it.", echo), "We had had enough of it.")
         self.assertEqual(translate_subtitle("Bye bye.", echo), "Bye bye.")
+        # Doubles that are grammar, not stutters.
+        self.assertEqual(translate_subtitle("What it is is a scam.", echo), "What it is is a scam.")
+        self.assertEqual(translate_subtitle("I know that that is true.", echo), "I know that that is true.")
+
+    def test_meaningful_symbols_stay(self):
+        self.assertEqual(translate_subtitle("Today we use C# and #hashtags.", echo), "Today we use C# and #hashtags.")
+        # The model garbles brackets ("[Save và sau đó [Close"); the key name itself is kept.
+        self.assertEqual(translate_subtitle("Press [Enter] to continue.", echo), "Press Enter to continue.")
+        self.assertEqual(translate_subtitle("Press[Enter]to continue.", echo), "Press Enter to continue.")
+        self.assertEqual(translate_subtitle("Click [Save] and then [Close].", echo), "Click Save and then Close.")
+        self.assertEqual(translate_subtitle("[Laughter] that was fun.", echo), "That was fun.")
+        self.assertEqual(translate_subtitle("[Music] Press [Enter] to continue. [Applause]", echo), "Press Enter to continue.")
+        # Any other bracket is a sound cue, listed or not.
+        self.assertEqual(translate_subtitle("We should go. [Coughing] It is late.", echo), "We should go. It is late.")
+
+    def test_numbers_are_not_stutters(self):
+        self.assertEqual(translate_subtitle("Dial 1 1 1 to continue.", echo, preserve_numbers=True), "Dial 1 1 1 to continue.")
+        self.assertEqual(tidy_result("Gọi 1 1 1 để tiếp tục."), "Gọi 1 1 1 để tiếp tục.")
 
 
 class ResultClean(unittest.TestCase):
@@ -57,6 +75,9 @@ class ResultClean(unittest.TestCase):
     def test_dialogue_dash_is_removed(self):
         self.assertEqual(tidy_result("- Không."), "Không.")
         self.assertEqual(tidy_result("– Ừ."), "Ừ.")
+        self.assertEqual(tidy_result("- 5 Grad"), "- 5 Grad")  # a minus sign, not a dash
+        self.assertEqual(tidy_result("— 5 phút nữa."), "5 phút nữa.")  # a spaced dash before a line is dialogue
+        self.assertEqual(tidy_result("–5 °C"), "–5 °C")  # a dash attached to a number is a minus sign
 
     def test_model_symbols_are_removed(self):
         self.assertEqual(tidy_result("# yeah yeah # # # #"), "yeah yeah")

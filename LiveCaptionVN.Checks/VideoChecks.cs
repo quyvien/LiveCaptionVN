@@ -178,6 +178,25 @@ internal static class VideoChecks
         }
         check(!flipped && overMusic.Female == false,
             "One man talking with music between his sentences keeps the male voice for the whole video");
+
+        // After a seek the frames before it belong to whoever spoke there: a new speaker is judged on fresh frames.
+        var later = new VoiceGenderTracker();
+        later.Add(Voiced(0, 8, 120));
+        later.Seeked();
+        check(later.Add(Voiced(60, 63, 215)) && later.Female == true,
+            "After a forward seek, three seconds of a woman's voice switch to the female voice");
+
+        // A long silence is not a seek: the same man usually speaks again, so a music cue after it must not switch.
+        var pause = new VoiceGenderTracker();
+        pause.Add(Voiced(0, 8, 120));
+        check(!pause.Add(Voiced(40, 43, 260)) && pause.Female == false,
+            "Three seconds of music after a 30-second silence keep the male voice");
+
+        // At 2× playback, frames are sparse on the video clock; a short music break must still not switch.
+        var fast = new VoiceGenderTracker();
+        fast.Add(Enumerable.Range(0, 24).Select(i => new BrowserPitch(i * 4, 118)).ToArray());
+        check(!fast.Add(Voiced(96, 100, 260)) && fast.Female == false,
+            "A sparse male speaker (fast playback) keeps his voice through four seconds of music");
         gender.Reset();
         check(gender.Female is null && gender.MedianHz is null, "A new video starts with no voice decision");
 

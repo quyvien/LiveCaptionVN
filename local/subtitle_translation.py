@@ -59,11 +59,24 @@ def name_spans(text):
 
 # Auto captions keep stutters ("it's it's it's", "no no no no"); the translation models turn
 # them into long loops ("Không" 17 times). Collapse them before translating, and loops after.
-SOUND_TAG = re.compile(r"\[[^\]]*\]|[♪♫#]+")
+# Brackets in captions are sound cues ("[Music]", "[Coughing]"), except a key or button after a verb
+# ("Press [Enter]"), which is kept without the brackets the model garbles. A lone "#" is decoration;
+# "C#" and "#tag" are text.
+KEY_VERB = re.compile(r"\b(?:press|click|hit|tap|select|choose|type|push)\b", re.I)
+BRACKETED = re.compile(r"\s*\[([^\[\]]+)\]\s*")
+
+
+def _unwrap_labels(text):
+    """Keeps a bracketed label that follows a key verb in the same sentence; other brackets stay for SOUND_TAG."""
+    def label(match):
+        sentence = re.split(r"[.!?]", text[:match.start()])[-1]
+        return f" {match.group(1)} " if KEY_VERB.search(sentence) else match.group(0)
+    return BRACKETED.sub(label, text)
+SOUND_TAG = re.compile(r"\[[^\]]*\]|[♪♫]+|(?<!\S)#+(?!\S)")
 HESITATION = re.compile(r"(?<!\w)(?:uh+|um+|uhm|erm|hmm+)(?!\w),?", re.I)
+# Words people stutter on that almost never double in grammar ("is is", "that that" and "had had" can).
 STUTTER = set("""
-    i i'm it it's the a an and so we we're you you're that that's to is but or of in on he she they
-    this my like if what there's can just
+    i i'm it's the a an and so we we're you you're that's to but or my like just
 """.split())
 EDGE = "\"'“”‘’.,!?;:…-–—()"
 
@@ -79,7 +92,8 @@ def _collapse(words, repeats_needed):
         collapsed = False
         for size in (1, 2, 3):
             group = [_core(word) for word in words[i:i + size]]
-            if len(group) < size or not all(group):
+            # Digits are never a loop: "1 1 1" is a number to keep.
+            if len(group) < size or not all(group) or any(any(c.isdigit() for c in word) for word in group):
                 continue
             count = 1
             while [_core(word) for word in words[i + count * size:i + (count + 1) * size]] == group:
@@ -102,7 +116,8 @@ def _speakable(text):
 
 
 def tidy_source(text):
-    cleaned = " ".join(HESITATION.sub("", SOUND_TAG.sub(" ", text)).split())
+    cleaned = " ".join(HESITATION.sub("", SOUND_TAG.sub(" ", _unwrap_labels(text))).split())
+    cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
     # Phrases said twice and words said three times are stutters; a doubled common word is too.
     # Other doubles ("had had", "bye bye") are ordinary English.
     words = _collapse(cleaned.split(), lambda group: 2 if len(group) > 1 or group[0] in STUTTER else 3)
@@ -118,7 +133,9 @@ def tidy_source(text):
 def tidy_result(text):
     """Removes symbols the model invents and loops it falls into. Vietnamese doubles ("từ từ") stay."""
     cleaned = " ".join(re.sub(r"_{2,}", " ", SOUND_TAG.sub(" ", text)).split())
-    cleaned = re.sub(r"^[-–—]\s+", "", cleaned)  # the dialogue dash of the subtitles it was trained on
+    # The dialogue dash it learned. A dash attached to a number ("–5 °C") or a spaced hyphen before
+    # one ("- 5 Grad") may be a minus sign; a spaced en or em dash ("— 5 phút nữa") is dialogue.
+    cleaned = re.sub(r"^(?:[–—](?:\s+|(?=[^\d\s]))|-\s+(?!\d))", "", cleaned)
     cleaned = " ".join(_collapse(cleaned.split(), lambda group: 3))
     return cleaned if _speakable(cleaned) else text
 
