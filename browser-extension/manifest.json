@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LiveCaptionVN • Đồng bộ video",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Gửi phụ đề (Anh, Nhật, Hàn, Trung…) và vị trí phát của YouTube, Netflix, Udemy, Coursera tới app LiveCaptionVN trên máy.",
   "permissions": [
     "storage",
