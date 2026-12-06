@@ -18,13 +18,19 @@ const videoPage = url => !!LiveCaptionSites.find(url || '');
 // Speaker pitch from offscreen.js, waiting for the next state sample to place it on the video clock.
 let pitchFrames = [];
 const offscreenUrl = chrome.runtime.getURL('offscreen.html');
+// How loud the original soundtrack stays under the Vietnamese voice: off, low or medium.
+const VOLUMES = [0, 0.1, 0.25];
+async function originalVolume() {
+  const saved = await chrome.storage.local?.get('originalVolume').catch(() => null);
+  return VOLUMES.includes(saved?.originalVolume) ? saved.originalVolume : 0;
+}
 async function startCapture(tabId) {
   // Tab capture also stops the tab playing through the speakers, so no mute is needed.
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
   const open = await chrome.runtime.getContexts?.({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).catch(() => []);
   if (!open?.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'],
     justification: 'Measure the speaker pitch of the paired tab to choose a male or female Vietnamese voice.' });
-  const started = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'capture', streamId });
+  const started = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'capture', streamId, volume: await originalVolume() });
   if (!started?.ok) throw new Error('capture failed');
 }
 async function stopCapture() {
@@ -76,6 +82,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     const { connection } = await chrome.storage.session.get('connection');
     if (sender.url === chrome.runtime.getURL('popup.html')) {
       if (message.type === 'disconnect') { await disconnect(connection); return { ok: true }; }
+      if (message.type === 'volume') {
+        if (!VOLUMES.includes(message.volume)) return { ok: false };
+        await chrome.storage.local?.set({ originalVolume: message.volume });
+        // Only a captured tab can be turned down; a muted tab (no capture) stays silent.
+        if (connection?.captured) await chrome.runtime.sendMessage({ target: 'offscreen', type: 'volume', volume: message.volume });
+        return { ok: true, applied: !!connection?.captured };
+      }
       if (message.type !== 'configure') return { ok: false };
       if (!/^[A-F0-9]{48}$/.test(message.token || '')) throw new Error('Mã ghép nối không hợp lệ.');
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

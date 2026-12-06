@@ -46,15 +46,27 @@ public sealed class VideoWindow : Window
     private YouTubeLocalBackend? youtubeLocal;
     private (Func<SubtitleCue, CancellationToken, Task<string>> Translate, IReadbackAudio Audio)? browserBackend;
     internal const string AutoVoice = "Tự động";
+    // Dialogue: a turn marker ("- ", ">>") hands the line to the other voice.
+    internal const string DialogueVoice = "Hai giọng (hội thoại)";
     private volatile string selectedVoice = AutoVoice;
+    private IReadOnlyDictionary<string, int> speakers = new Dictionary<string, int>();
+    // On-screen captions (no full track): turns are followed as the lines arrive. Read off the UI thread.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> liveSpeakers = new();
+    private int liveSpeaker;
+    private string? videoPath;
+    private SavedDub? savedDub;
+    private CancellationTokenSource? saving;
+    private Task savingTask = Task.CompletedTask;
+    private Button? saveDubButton, transcribeButton;
+    private string? engineSavedKey; // Which saved dub the engine plays; null for a live backend.
     // The voice actually used (Tự động resolves it from the speaker's pitch). Read off the UI thread.
     private volatile string effectiveVoice = VieNeuReadbackAudio.DefaultVoice;
     private readonly VoiceGenderTracker speakerGender = new();
     private readonly ComboBox youtubeVoice = new()
     {
-        ItemsSource = new[] { AutoVoice, VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
+        ItemsSource = new[] { AutoVoice, DialogueVoice, VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
         SelectedIndex = 0, Visibility = Visibility.Collapsed, MinWidth = 100,
-        Margin = new Thickness(4), ToolTip = "Giọng đọc. Tự động: giọng nữ khi người nói là nữ, giọng nam khi là nam."
+        Margin = new Thickness(4), ToolTip = "Giọng đọc. Tự động: giọng nữ khi người nói là nữ, giọng nam khi là nam. Hai giọng: mỗi lượt hội thoại (dấu - hoặc >> trong phụ đề) đổi sang giọng còn lại."
     };
     private long playRequest;
     private Task? shutdownTask;
@@ -69,6 +81,10 @@ public sealed class VideoWindow : Window
     internal SetupCard? LiveSetupCard => liveCard;
     internal SetupCard? ShownSetupCard => setupHost.Visibility == Visibility.Visible ? setupHost.Child as SetupCard : null;
     internal bool PrepareEnabled => prepareButton?.IsEnabled == true;
+    internal string? SaveDubLabel => saveDubButton?.Visibility == Visibility.Visible ? saveDubButton.Content as string : null;
+    internal bool TranscribeOffered => transcribeButton?.Visibility == Visibility.Visible;
+    internal bool PlayingSavedDub => engine is not null && engineSavedKey is not null;
+    internal int SourceCount => source.Count;
     internal bool PlayEnabled => playButton?.IsEnabled == true;
 
     public VideoWindow() : this(null) { }
@@ -87,7 +103,8 @@ public sealed class VideoWindow : Window
         youtubePackMissing = !(youtubePackPresent ?? (() => LocalModels.Discover().HasYouTubePack))();
         this.setupService = setupService ?? (() => new SetupService(LocalModels.Discover()));
         BuildLayout();
-        media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
+        // The file opens after OpenLocalFile has said what it found (SRT, saved dub, none): keep that.
+        media.MediaOpened += (_, _) => { if (media.NaturalDuration.HasTimeSpan) seek.Maximum = media.NaturalDuration.TimeSpan.TotalSeconds; if (string.IsNullOrEmpty(status.Text)) status.Text = "Video đã mở. Chuẩn bị bản dịch rồi Bắt đầu."; };
         media.MediaEnded += (_, _) => { playing = false; Tick(); };
         media.MediaFailed += (_, e) => { Pause(); status.Text = "Không mở được video: " + e.ErrorException.Message + " • Thử MP4 H.264/AAC."; };
         seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => { dragging = true; Pause(); }));
@@ -187,12 +204,14 @@ public sealed class VideoWindow : Window
         pageTitle.FontFamily = Theme.Font("CaptionFont"); pageTitle.FontSize = 20; pageTitle.FontWeight = FontWeights.SemiBold;
         sourceStatus.Style = Theme.Style("Note"); sourceStatus.Foreground = Theme.Brush("Ink"); sourceStatus.Margin = new Thickness(0, 3, 0, 0);
         status.Style = Theme.Style("Note"); status.Margin = new Thickness(0, 2, 0, 0);
-        var progressRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        // Docked, not stacked: a long status wraps within the bar instead of running off its edge.
+        var progressRow = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
         progress.Width = 140; progress.Height = 4; progress.Margin = new Thickness(10, 0, 0, 0); progress.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(progress, Dock.Right);
         progress.Foreground = Theme.Brush("Reading"); progress.Background = Theme.Brush("Track"); progress.BorderThickness = new Thickness(0);
         System.Windows.Automation.AutomationProperties.SetName(progress, "Tiến độ dịch trước");
         status.Margin = new Thickness(0);
-        progressRow.Children.Add(status); progressRow.Children.Add(progress);
+        progressRow.Children.Add(progress); progressRow.Children.Add(status);
         // The subtitle language sits under the status, not with the bar's controls: at the 900 DIP minimum width
         // the right-docked controls already take most of the bar.
         var languageRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
@@ -284,6 +303,10 @@ public sealed class VideoWindow : Window
         playButton = Action("Bắt đầu / tiếp tục", () => _ = PlayAsync(), primary: true);
         Action("Tạm dừng", Pause);
         Action("Dừng", () => _ = StopAsync());
+        saveDubButton = Action("Lưu bản lồng tiếng", () => _ = SaveDubAsync());
+        saveDubButton.ToolTip = "Dịch và tạo giọng cho cả video, lưu cạnh tệp video để lần sau xem ngay, không cần mạng hay nạp model. Bấm lần nữa để dừng.";
+        transcribeButton = Action("Tạo phụ đề từ âm thanh", () => _ = TranscribeAsync());
+        transcribeButton.ToolTip = "Video chưa có SRT: Whisper nghe cả video trên máy và lưu thành tệp SRT cùng tên.";
         player.Children.Add(transport);
         transportRow = transport;
         playerPanel.Child = player;
@@ -327,8 +350,12 @@ public sealed class VideoWindow : Window
         main.Children.Add(now);
 
         var head = new DockPanel { Margin = new Thickness(28, 16, 28, 6) };
-        head.Children.Add(new TextBlock { Text = "LỊCH SỬ", Style = Theme.Style("SectionHead") });
-        head.Children.Add(new TextBlock { Text = "mới nhất trước · chỉ giữ trong bộ nhớ", Style = Theme.Style("Note"), FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom });
+        var saveTranscript = new Button { Content = "Lưu biên bản…", Style = Theme.Style("ActionButton"), ToolTip = "Lưu các câu đã đọc (mốc video, câu gốc, bản dịch) thành tệp văn bản" };
+        saveTranscript.Click += (_, _) => HistoryActions.SaveTranscript(this, captions.History, "Biên bản • " + sourceStatus.Text, text => status.Text = text);
+        DockPanel.SetDock(saveTranscript, Dock.Right);
+        head.Children.Add(saveTranscript);
+        head.Children.Add(new TextBlock { Text = "LỊCH SỬ", Style = Theme.Style("SectionHead"), VerticalAlignment = VerticalAlignment.Bottom });
+        head.Children.Add(new TextBlock { Text = "mới nhất trước · nhấn đúp một câu để lưu vào sổ tay", Style = Theme.Style("Note"), FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom });
         Grid.SetRow(head, 3);
         main.Children.Add(head);
         var history = new ListBox
@@ -339,6 +366,7 @@ public sealed class VideoWindow : Window
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(history, ScrollBarVisibility.Disabled);
         System.Windows.Automation.AutomationProperties.SetName(history, "Lịch sử phụ đề");
+        HistoryActions.Attach(history, () => sourceStatus.Text.Split(" • ")[0], text => status.Text = text);
         Grid.SetRow(history, 4);
         main.Children.Add(history);
     }
@@ -354,6 +382,7 @@ public sealed class VideoWindow : Window
     // Page bar progress in the user's terms: sentences translated ahead, never internal counters.
     private void ShowProgress(VideoDubEngine current)
     {
+        if (saving is not null) return; // The save or transcription reports its own progress meanwhile.
         // An emptied browser track (subtitle language switch) keeps the status that explains it.
         if (current.CueCount == 0) { if (!browserMode) status.Text = ""; progress.Visibility = Visibility.Collapsed; return; }
         bool staged = trackMode;
@@ -385,10 +414,18 @@ public sealed class VideoWindow : Window
 
     private void UpdateEffectiveVoice()
     {
-        effectiveVoice = selectedVoice == AutoVoice ? speakerGender.Voice : selectedVoice;
+        effectiveVoice = selectedVoice is AutoVoice or DialogueVoice ? speakerGender.Voice : selectedVoice;
         SyncVoice();
     }
-    private string VoiceLabel() => selectedVoice == AutoVoice ? $"Tự động • {effectiveVoice}" : selectedVoice;
+    // The voice for one sentence: in dialogue mode the second speaker takes the other voice.
+    internal string VoiceFor(SubtitleCue cue)
+    {
+        string first = effectiveVoice;
+        if (selectedVoice != DialogueVoice || (speakers.TryGetValue(cue.Id, out var turn) ? turn : liveSpeakers.GetValueOrDefault(cue.Id)) == 0) return first;
+        return first == VieNeuReadbackAudio.FemaleVoice ? VieNeuReadbackAudio.DefaultVoice : VieNeuReadbackAudio.FemaleVoice;
+    }
+    private string VoiceLabel() => selectedVoice == AutoVoice ? $"Tự động • {effectiveVoice}"
+        : selectedVoice == DialogueVoice ? $"Hai giọng • {effectiveVoice} trước" : selectedVoice;
     private void SyncVoice()
     {
         bool on = read.IsChecked == true;
@@ -451,8 +488,8 @@ public sealed class VideoWindow : Window
         var card = browserMode ? (youtubePackMissing ? youtubeCard : null) : (livePackMissing ? liveCard : null);
         if (setupHost.Child != card) setupHost.Child = card;
         setupHost.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
-        if (prepareButton is not null) prepareButton.IsEnabled = !livePackMissing;
-        if (playButton is not null) playButton.IsEnabled = !livePackMissing;
+        if (prepareButton is not null) prepareButton.IsEnabled = !livePackMissing || SavedDubMatches; // A saved dub plays without the live pack.
+        if (playButton is not null) playButton.IsEnabled = !livePackMissing || SavedDubMatches;
         playerPanel.Visibility = browserMode ? Visibility.Collapsed : Visibility.Visible;
         now.Visibility = (browserMode ? paired : source.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
         youtubeVoice.Visibility = browserMode ? Visibility.Visible : Visibility.Collapsed;
@@ -465,7 +502,97 @@ public sealed class VideoWindow : Window
         if (transportRow is not null) transportRow.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
         emptyPlayer.Visibility = hasVideo ? Visibility.Collapsed : Visibility.Visible;
         if (engine is null || engine.CueCount == 0) progress.Visibility = Visibility.Collapsed;
+        bool busy = saving is not null;
+        if (saveDubButton is not null)
+        {
+            saveDubButton.Visibility = !browserMode && videoPath is not null && (source.Count > 0 || busy) ? Visibility.Visible : Visibility.Collapsed;
+            saveDubButton.Content = busy && savingKind == "dub" ? "Dừng lưu" : SavedDubMatches ? "Lưu lại bản lồng tiếng" : "Lưu bản lồng tiếng";
+            saveDubButton.IsEnabled = (busy ? savingKind == "dub" : !livePackMissing || createBackend is not null);
+        }
+        if (transcribeButton is not null)
+        {
+            transcribeButton.Visibility = !browserMode && videoPath is not null && (source.Count == 0 || busy && savingKind == "asr") ? Visibility.Visible : Visibility.Collapsed;
+            transcribeButton.Content = busy && savingKind == "asr" ? "Dừng tạo phụ đề" : "Tạo phụ đề từ âm thanh";
+            transcribeButton.IsEnabled = busy ? savingKind == "asr" : !livePackMissing;
+        }
         SyncVoice();
+    }
+
+    private string savingKind = "";
+    private void CancelSaving() { saving?.Cancel(); }
+
+    // Translates and voices the whole video once, beside the video file; playback can go on meanwhile.
+    internal Task SaveDubAsync()
+    {
+        if (saving is not null) { if (savingKind == "dub") CancelSaving(); return savingTask; }
+        if (videoPath is null || source.Count == 0) { status.Text = "Mở video có phụ đề trước khi lưu bản lồng tiếng."; return Task.CompletedTask; }
+        return savingTask = RunSavingAsync("dub", async token =>
+        {
+            IVideoPreparation backend;
+            await lifecycle.WaitAsync(token);
+            try { backend = createBackend is not null ? await createBackend(token) : await GetLocalBackendAsync(); }
+            finally { lifecycle.Release(); }
+            var cues = source; string video = videoPath;
+            status.Text = "Đang lưu bản lồng tiếng: dịch và tạo giọng cho cả video…";
+            var dub = await DubLibrary.SaveAsync(video, cues, backend, "piper", SourceLanguages.Selected,
+                new Progress<(int Done, int Total)>(p => { if (saving is not null && savingKind == "dub") { status.Text = $"Đang lưu bản lồng tiếng {p.Done}/{p.Total} câu • có thể xem tiếp trong lúc chờ"; progress.Visibility = Visibility.Visible; progress.Value = (double)p.Done / p.Total; } }),
+                token);
+            if (video == videoPath) savedDub = dub;
+            status.Text = $"Đã lưu bản lồng tiếng {dub.Cues.Count} câu cạnh video và phụ đề tiếng Việt {dub.Srt}. Lần sau mở video là xem được ngay, không cần mạng.";
+        });
+    }
+
+    // A video with no subtitles: Whisper listens to the whole soundtrack and writes an SRT beside it.
+    internal Task TranscribeAsync()
+    {
+        if (saving is not null) { if (savingKind == "asr") CancelSaving(); return savingTask; }
+        if (videoPath is null) { status.Text = "Mở video trong máy trước."; return Task.CompletedTask; }
+        return savingTask = RunSavingAsync("asr", async token =>
+        {
+            string video = videoPath, srt = VideoTranscriber.SrtPathFor(video);
+            string language = SourceLanguages.Selected;
+            status.Text = $"Đang nghe cả video bằng Whisper trên máy ({SourceLanguages.SelectedPhrase})… việc này mất vài phút.";
+            var cues = await VideoTranscriber.TranscribeAsync(video, LocalModels.Discover(), language,
+                new Progress<double>(p => { if (saving is not null && savingKind == "asr") { progress.Visibility = Visibility.Visible; progress.Value = p; status.Text = $"Đang tạo phụ đề từ âm thanh {p:P0}"; } }), token);
+            // Written aside and moved into place whole: a stop or a failed write never leaves a half SRT,
+            // and an SRT that appeared meanwhile is never replaced.
+            string temp = srt + ".tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temp, VideoTranscriber.ToSrt(cues), new System.Text.UTF8Encoding(true), token);
+                File.Move(temp, srt, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(srt)) { throw new UserMessageException("Đã có tệp " + Path.GetFileName(srt) + "; mở nó bằng nút Mở SRT."); }
+            finally { try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+            if (video != videoPath) return;
+            LoadSrt(srt);
+            status.Text = $"Đã tạo {cues.Count} câu phụ đề và lưu {Path.GetFileName(srt)} cạnh video. Bấm Bắt đầu để xem lồng tiếng.";
+        });
+    }
+
+    private async Task RunSavingAsync(string kind, Func<CancellationToken, Task> work)
+    {
+        var cts = saving = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        savingKind = kind; ApplyMode();
+        try { await work(cts.Token); }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            if (!closing) status.Text = kind == "dub" ? "Đã dừng lưu • lần sau bấm lại sẽ làm tiếp từ câu đang dở." : "Đã dừng tạo phụ đề.";
+        }
+        catch (Exception ex) when (ex is UserMessageException or IOException or UnauthorizedAccessException)
+        {
+            if (!closing) status.Text = (kind == "dub" ? "Không lưu được bản lồng tiếng: " : "Không tạo được phụ đề: ") + ex.Message;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Diagnostics.Mark(kind == "dub" ? "dub_save_failed" : "transcribe_failed", detail: new { error = ex.GetType().Name });
+            if (!closing) status.Text = kind == "dub" ? "Không lưu được bản lồng tiếng. Kiểm tra model/runtime trên máy." : "Không tạo được phụ đề. Kiểm tra mô hình Whisper.";
+        }
+        finally
+        {
+            saving = null; savingKind = ""; cts.Dispose();
+            if (!closing) { progress.Visibility = Visibility.Collapsed; ApplyMode(); }
+        }
     }
     private void Ui(Action action) { if (!closing && !Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(() => { if (!closing) action(); })); }
     private void ShowOverlay()
@@ -483,13 +610,29 @@ public sealed class VideoWindow : Window
     internal void OpenLocalFile(string path)
     {
         EndBrowser(); Pause(); browserMode = false; browserId = ""; manualSrt = false;
+        CancelSaving();
         youtubeVoice.Visibility = Visibility.Collapsed;
-        media.Source = new Uri(Path.GetFullPath(path)); media.Pause(); media.Position = TimeSpan.Zero; previousPosition = 0;
+        videoPath = Path.GetFullPath(path);
+        savedDub = DubLibrary.Find(videoPath);
+        media.Source = new Uri(videoPath); media.Pause(); media.Position = TimeSpan.Zero; previousPosition = 0;
         sourceStatus.Text = Path.GetFileName(path); ApplyMode();
         LoadSource([]);
         string srt = Path.ChangeExtension(path, ".srt");
-        if (File.Exists(srt)) LoadSrt(srt); else status.Text = "Chưa có SRT. Mở SRT hoặc chuyển sang Phiên dịch trực tiếp (trình phát ngoài app).";
+        if (File.Exists(srt)) LoadSrt(srt);
+        else if (savedDub is not null)
+        {
+            // The saved dub carries its own sentences: it plays even when the SRT is gone.
+            LoadSource(DubLibrary.Cues(savedDub)); manualSrt = true;
+            sourceStatus.Text += " • bản lồng tiếng đã lưu";
+            status.Text = $"Có bản lồng tiếng đã lưu ({savedDub.Cues.Count} câu) • bấm Bắt đầu để xem ngay, không cần nạp model.";
+        }
+        else status.Text = "Chưa có SRT. Bấm “Tạo phụ đề từ âm thanh”, mở SRT, hoặc chuyển sang Phiên dịch trực tiếp.";
+        ApplyMode();
     }
+    // A saved dub only plays for the subtitles it was made from.
+    // Made from these subtitles, translated from the language now chosen (a corrected language means a new dub).
+    private bool SavedDubMatches => savedDub is not null && source.Count > 0 && savedDub.Source == DubLibrary.Fingerprint(source)
+        && savedDub.Language == SourceLanguages.Selected;
     private void OpenSrt()
     {
         var dialog = new OpenFileDialog { Filter = "Phụ đề SRT|*.srt" };
@@ -502,14 +645,25 @@ public sealed class VideoWindow : Window
             if (new FileInfo(path).Length > 8_000_000) throw new FormatException("SRT vượt 8 MB.");
             var parsed = TimedSubtitles.ParseSrt(File.ReadAllText(path));
             ResetBrowserCaptions(); LoadSource(parsed); manualSrt = true;
-            status.Text = $"Đã nạp {source.Count} đoạn từ SRT. Bấm Chuẩn bị; có thể chờ các đoạn đầu sẵn sàng trước khi phát.";
+            status.Text = SavedDubMatches
+                ? $"Đã nạp {source.Count} đoạn từ SRT • có bản lồng tiếng đã lưu, bấm Bắt đầu để xem ngay."
+                : $"Đã nạp {source.Count} đoạn từ SRT. Bấm Chuẩn bị; có thể chờ các đoạn đầu sẵn sàng trước khi phát.";
             sourceStatus.Text += " • SRT: " + Path.GetFileName(path);
+            ApplyMode();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { status.Text = "Không đọc được SRT: " + ex.Message; }
     }
     private void LoadSource(IReadOnlyList<SubtitleCue> cues)
     {
         source = cues; trackMode = false; readingStates.Clear(); captions.Reset(); english.Text = ""; vietnamese.Text = "";
+        speakers = DialogueTurns.Assign(cues);
+        liveSpeakers.Clear(); liveSpeaker = 0;
+        // Ids repeat between subtitle files (srt-0…): a saved dub's engine must never read another source's cues.
+        if (engine is not null && engineSavedKey is not null)
+        {
+            var old = engine; engine = null; engineSavedKey = null;
+            _ = old.DisposeAsync().AsTask();
+        }
         ShowEntry(null); nowLabel.Text = "";
         engine?.Load(source); Tick(true);
         ApplyMode();
@@ -529,14 +683,24 @@ public sealed class VideoWindow : Window
         await lifecycle.WaitAsync();
         try
         {
+            bool fromSaved = !browserMode && SavedDubMatches;
+            string? savedKey = fromSaved ? DubLibrary.FolderFor(videoPath!) + "|" + savedDub!.Source : null;
+            // A saved dub plays only its own sentences: another dub, or a live backend, gets a new engine.
+            if (engine is not null && engineSavedKey != savedKey) { var old = engine; engine = null; await old.DisposeAsync(); }
             if (closing || engine is not null) return;
             if (browserMode && !manualSrt && !trackMode) return;
             if (source.Count == 0) { status.Text = "Thiếu phụ đề nguồn. Mở SRT, hoặc chuyển sang phiên dịch trực tiếp."; return; }
             IVideoPreparation backend;
-            if (trackMode && browserBackend is { } youtube)
+            if (fromSaved)
+            {
+                backend = new SavedDubPreparation(DubLibrary.FolderFor(videoPath!), savedDub!);
+                status.Text = "Phát bản lồng tiếng đã lưu • không cần nạp model.";
+            }
+            else if (trackMode && browserBackend is { } youtube)
             {
                 status.Text = "Đang dịch trước phụ đề YouTube bằng OPUS-MT • VieNeu-TTS trên máy…";
-                backend = new BrowserTrackPreparation(youtube.Translate, youtube.Audio, () => effectiveVoice);
+                // Sentences translated before (this video or another) come back from the cache at once.
+                backend = new BrowserTrackPreparation(TranslationCache.Wrap("opus", youtube.Translate), youtube.Audio, () => effectiveVoice, VoiceFor);
             }
             else if (trackMode) { status.Text = "Backend YouTube chưa sẵn sàng. Bấm Dịch video này trong tiện ích."; return; }
             else
@@ -548,7 +712,8 @@ public sealed class VideoWindow : Window
             if (closing) return;
             captions.Reset(); readingStates.Clear();
             engine = new VideoDubEngine(backend);
-            if (trackMode) engine.CurrentVoice = () => effectiveVoice;
+            engineSavedKey = savedKey;
+            if (trackMode) { engine.CurrentVoice = () => effectiveVoice; engine.CueVoice = VoiceFor; }
             var current = engine;
             current.Status += _ => Ui(() => { if (engine == current) ShowProgress(current); });
             current.Caption += value =>
@@ -647,6 +812,7 @@ public sealed class VideoWindow : Window
     internal bool BrowserTrackLoaded => trackMode;
     internal void ConnectBrowser()
     {
+        CancelSaving(); // Its controls live on the Video & SRT page.
         EndBrowser(); Pause(); browserMode = true; manualSrt = false; browserId = ""; LoadSource([]);
         youtubeVoice.Visibility = Visibility.Visible;
         if (bridge is null)
@@ -746,6 +912,8 @@ public sealed class VideoWindow : Window
             lastLiveCue = cue.Id;
             Diagnostics.Mark("youtube_cc_final", item.Id, new { english = Diagnostics.CaptureYouTube ? cue.Text : null, cue.Continues });
             string? continues = cue.Continues is long prefixId ? $"{browserSession:N}-{browserGeneration}-{prefixId}" : null;
+            if (DialogueTurns.StartsTurn(item.English)) liveSpeaker = 1 - liveSpeaker;
+            liveSpeakers[item.Id] = liveSpeaker;
             browserDub?.Add(item, DateTimeOffset.UtcNow, continues);
         }
     }
@@ -780,7 +948,7 @@ public sealed class VideoWindow : Window
                     long revision = Interlocked.Read(ref browserRevision);
                     Ui(() => { if (revision == browserRevision && browserSession != Guid.Empty) status.Text = text; });
                 },
-                () => effectiveVoice);
+                VoiceFor); // On-screen captions follow dialogue turns too.
         }
         catch (Exception ex)
         {
@@ -818,6 +986,9 @@ public sealed class VideoWindow : Window
     }
     internal async Task StopAsync()
     {
+        // A running save uses the worker this stop is about to close: end it first. Its progress is kept.
+        CancelSaving();
+        try { await savingTask; } catch { /* Reported by RunSavingAsync. */ }
         EndBrowser();
         ++playRequest;
         playing = false; media.Stop();
@@ -829,7 +1000,7 @@ public sealed class VideoWindow : Window
         await lifecycle.WaitAsync();
         try
         {
-            var old = engine; engine = null;
+            var old = engine; engine = null; engineSavedKey = null;
             if (old is not null) await old.DisposeAsync();
             if (oldBrowser is not null) await oldBrowser.StopAsync();
             if (oldYoutube is not null) await oldYoutube.DisposeAsync();

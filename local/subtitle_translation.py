@@ -72,7 +72,8 @@ def _unwrap_labels(text):
         sentence = re.split(r"[.!?]", text[:match.start()])[-1]
         return f" {match.group(1)} " if KEY_VERB.search(sentence) else match.group(0)
     return BRACKETED.sub(label, text)
-SOUND_TAG = re.compile(r"\[[^\]]*\]|[♪♫]+|(?<!\S)#+(?!\S)")
+# ">>" marks a new speaker in uploaded captions; it is not something to say.
+SOUND_TAG = re.compile(r"\[[^\]]*\]|[♪♫]+|(?<!\S)#+(?!\S)|(?<!\S)>>+")
 HESITATION = re.compile(r"(?<!\w)(?:uh+|um+|uhm|erm|hmm+)(?!\w),?", re.I)
 # Words people stutter on that almost never double in grammar ("is is", "that that" and "had had" can).
 STUTTER = set("""
@@ -140,33 +141,116 @@ def tidy_result(text):
     return cleaned if _speakable(cleaned) else text
 
 
-def translate_subtitle(source, translate, preserve_numbers=False):
-    return tidy_result(_translate_subtitle(tidy_source(" ".join(source.split())), translate, preserve_numbers))
+def translate_subtitle(source, translate, preserve_numbers=False, glossary=()):
+    """glossary: (english, vietnamese) pairs from the user's term list. Each English term found as a
+    whole word, in any case, comes out as its Vietnamese; it rides through the model as a marker."""
+    return tidy_result(_translate_subtitle(tidy_source(" ".join(source.split())), translate, preserve_numbers,
+                                           _glossary_terms(glossary)))
 
 
-def _translate_subtitle(source, translate, preserve_numbers=False):
+def _glossary_terms(glossary):
+    terms = []
+    for pair in glossary or ():
+        try:
+            english, vietnamese = (" ".join(str(part).split()) for part in pair)
+        except (TypeError, ValueError):
+            continue
+        if english and vietnamese:
+            terms.append((english, vietnamese))
+    # Longest first, so "machine learning model" wins over "machine learning".
+    return sorted(terms, key=lambda term: -len(term[0]))
+
+
+def _glossary_spans(text, terms):
+    """(start, end, vietnamese, english) for each glossary term in text, without overlaps."""
+    taken = []
+    for english, vietnamese in terms:
+        for match in re.finditer(rf"(?<!\w){re.escape(english)}(?!\w)", text, re.I):
+            start, end = match.span()
+            if all(end <= s or start >= e for s, e, *_ in taken):
+                taken.append((start, end, vietnamese, english))
+    return sorted(taken)
+
+
+# Glossary terms ride through the model as short name-like tokens ("Xa", "Xb"): Marian copies them and,
+# unlike "(X1)", keeps the sentence's sense around them ("We train a Xa" stays "huấn luyện").
+TERM_TOKEN = re.compile(r"(?<!\w)X[a-z](?!\w)")
+
+
+def _with_term_tokens(text, items, others, translate):
+    """Translates text with each item (start, end, what it becomes) as a token: glossary terms become
+    their chosen Vietnamese, names come back as written. None when the model lost or invented a
+    token, or dropped a number it should have copied."""
+    if len(items) > 26 or TERM_TOKEN.search(text):
+        return None
+    pieces, cursor, tokens = [], 0, {}
+    for index, (start, end, value) in enumerate(items):
+        token = "X" + "abcdefghijklmnopqrstuvwxyz"[index]
+        pieces += [text[cursor:start], token]
+        tokens[token] = value
+        cursor = end
+    pieces.append(text[cursor:])
+    masked = "".join(pieces)
+    result = translate(masked[:1].upper() + masked[1:])
+    if sorted(TERM_TOKEN.findall(result)) != sorted(tokens):
+        return None
+    if not all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= others.count(name) for name in set(others)):
+        return None
+    return TERM_TOKEN.sub(lambda match: tokens[match.group()], result)
+
+
+def rewrite_outside_terms(text, rewrites, glossary=()):
+    """Applies built-in (pattern, replacement) rewrites except where they touch a user's glossary term:
+    the user's choice wins over the app's."""
+    terms = _glossary_terms(glossary)
+    for pattern, replacement in rewrites:
+        def keep_terms(match, text=text):
+            spans = _glossary_spans(text, terms)
+            start, end = match.span()
+            return match.group(0) if any(not (end <= s or start >= e) for s, e, *_ in spans) else match.expand(replacement)
+        text = pattern.sub(keep_terms, text)
+    return text
+
+
+def _translate_subtitle(source, translate, preserve_numbers=False, glossary=()):
     text = " ".join(source.split())
     stripped = FILLER.sub("", SO_FILLER.sub("", text))
     if stripped:
         text = stripped
     text = re.sub(r"(?<!\w)'(\S.*?)'(?!\w)", lambda match: '"' + match.group(1) + '"', text)
-    for idiom, replacement in IDIOMS:
-        text = idiom.sub(replacement, text)
+    text = rewrite_outside_terms(text, IDIOMS, glossary)
+    terms = [] if MARKER.search(text) else _glossary_spans(text, glossary)
     spans = list(name_spans(text))
-    if preserve_numbers:
-        spans = sorted(spans + [match.span() for match in NUMBERS.finditer(text)])
+    # A number the user put in the glossary ("42 = bốn mươi hai") is a term, not a number to copy.
+    numbers = {(start, end) for start, end in (match.span() for match in NUMBERS.finditer(text))
+               if all(end <= s or start >= e for s, e, *_ in terms)} if preserve_numbers else set()
+    spans += numbers
+    # A glossary term takes the place of any name or number span it overlaps.
+    spans = sorted([(start, end) for start, end in spans if all(end <= s or start >= e for s, e, *_ in terms)]
+                   + [(start, end) for start, end, *_ in terms])
     if not spans or MARKER.search(text):
         return translate(text[:1].upper() + text[1:])
     names = [text[start:end] for start, end in spans]
+    glossed = {(start, end): vietnamese for start, end, vietnamese, _ in terms}
+    # What each marker becomes: a glossary term's Vietnamese, otherwise the name as written.
+    values = [glossed.get(span, name) for span, name in zip(spans, names)]
     def keeps_names(result):
-        return all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= names.count(name)
-                   for name in set(names))
+        # A plain translation cannot honour a glossary term, so it only counts when there is none.
+        return not terms and all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= names.count(name)
+                                 for name in set(names))
 
-    if preserve_numbers:
+    plain = None
+    if preserve_numbers and not terms:
         # Marian often copies names and digits directly. Markers disturb its word order.
         plain = translate(text)
         if keeps_names(plain):
             return plain
+    if terms:
+        # Names ride as tokens too (the model garbles a name beside a token); numbers it copies as they are.
+        items = [(start, end, glossed.get((start, end), name)) for (start, end), name in zip(spans, names) if (start, end) not in numbers]
+        tokened = _with_term_tokens(text, items, [name for span, name in zip(spans, names) if span in numbers], translate)
+        if tokened is not None:
+            return _opening_capital(tokened, terms)
     parts = []
     cursor = 0
     for index, (start, end) in enumerate(spans, 1):
@@ -181,13 +265,14 @@ def _translate_subtitle(source, translate, preserve_numbers=False):
             result = re.sub(r"^(\(X1\)) được sử dụng\b", r"\1 dùng", result, flags=re.I)
         if re.match(r"^\(X1\) told \(X2\)", masked):
             result = re.sub(r"^(\(X1\) nói) (\(X2\))", r"\1 với \2", result, flags=re.I)
-        return MARKER.sub(lambda match: names[int(match.group(1)) - 1], result)
+        return _opening_capital(MARKER.sub(lambda match: values[int(match.group(1)) - 1], result), terms)
 
     # If the model changes a marker, prefer the unmasked translation when it keeps
     # all names. Otherwise translate the surrounding text and copy names verbatim.
-    result = plain if preserve_numbers else translate(text)
-    if keeps_names(result):
-        return result
+    if not terms:
+        result = plain if plain is not None else translate(text)
+        if keeps_names(result):
+            return result
     for index in range(0, len(parts), 2):
         fragment = parts[index]
         if any(character.isalpha() for character in fragment):
@@ -195,5 +280,10 @@ def _translate_subtitle(source, translate, preserve_numbers=False):
             suffix = fragment[len(fragment.rstrip()):]
             parts[index] = prefix + translate(fragment.strip()).strip() + suffix
         if index + 1 < len(parts):
-            parts[index + 1] = names[index // 2]
-    return "".join(parts)
+            parts[index + 1] = values[index // 2]
+    return _opening_capital("".join(parts), terms)
+
+
+def _opening_capital(text, terms):
+    # A lower-case glossary term that opens the sentence still starts with a capital.
+    return text[:1].upper() + text[1:] if terms and text[:1].islower() else text

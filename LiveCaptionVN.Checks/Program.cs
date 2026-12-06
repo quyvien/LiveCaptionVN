@@ -6,6 +6,11 @@ using NAudio.Wave;
 
 // Checks never read or change the language the user saved in the app; they start from the default (English).
 SourceLanguages.SettingPath = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-checks-language-" + Environment.ProcessId + ".txt");
+// Nor the glossary, translation cache or notebook: each check run starts empty.
+var checkData = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-checks-" + Environment.ProcessId);
+Glossary.FilePath = Path.Combine(checkData, "glossary.txt");
+TranslationCache.FilePath = Path.Combine(checkData, "translation-cache.jsonl");
+Notebook.FilePath = Path.Combine(checkData, "notebook.tsv");
 
 if (args.Contains("--browser-ui-smoke") || args.Contains("--browser-ui-local"))
 {
@@ -16,6 +21,19 @@ if (args.Contains("--browser-ui-smoke") || args.Contains("--browser-ui-local"))
 if (args.Length >= 2 && args[0] == "--video-ui-smoke")
 {
     VideoUiSmoke.Run(args[1]);
+    return;
+}
+
+if (args.Length >= 3 && args[0] == "--library-ui")
+{
+    LibraryUiSmoke.Run(args[1], args[2]);
+    return;
+}
+
+if (args.Length >= 2 && args[0] == "--library-smoke")
+{
+    Glossary.FilePath = Path.Combine(Path.GetTempPath(), "LiveCaptionVN-smoke-glossary-" + Environment.ProcessId + ".txt");
+    await LibrarySmoke.RunAsync(args[1]);
     return;
 }
 
@@ -195,6 +213,7 @@ await ReadbackChecks.RunAsync(Check);
 await ConfigurationChecks.RunAsync(Check);
 SetupChecks.Run(Check);
 LanguageChecks.Run(Check);
+await LibraryChecks.RunAsync(Check);
 await UpdateChecks.RunAsync(Check);
 await LocalChecks.RunAsync(Check);
 await VideoChecks.RunAsync(Check);

@@ -83,7 +83,9 @@ public sealed class LocalWorker : IAsyncDisposable
         {
             token.ThrowIfCancellationRequested();
             if (process is null || process.HasExited) throw new UserMessageException("Runtime trên máy đã dừng. Bấm Bắt đầu để mở phiên mới.");
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice, src = source })).ConfigureAwait(false);
+            // The user's term list rides with every translation, so an edit applies to the next sentence.
+            string[][]? glossary = operation == "translate" ? Glossary.Request : null;
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice, src = source, glossary })).ConfigureAwait(false);
             // Drain canceled replies so the next request reads its own response.
             string? line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();

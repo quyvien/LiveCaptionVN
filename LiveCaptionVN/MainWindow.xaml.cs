@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         LevelModeItem.Visibility = MockModeItem.Visibility = developer ? Visibility.Visible : Visibility.Collapsed;
         SourcePanel.Visibility = developer || this.revealAzureOptions ? Visibility.Visible : Visibility.Collapsed;
         HistoryList.ItemsSource = captions.History;
+        HistoryActions.Attach(HistoryList, () => "Nghe trực tiếp " + DateTime.Now.ToString("dd/MM"), text => StatusText.Text = text);
         Rail.Active = RailMode.Live;
         Rail.Navigate += mode => { Rail.Active = RailMode.Live; if (mode != RailMode.Live) _ = OpenVideoAsync(mode); };
         Rail.OverlayRequested += () => Overlay_Click(this, new RoutedEventArgs());
@@ -91,6 +92,9 @@ public partial class MainWindow : Window
         UpdateRailSummary();
         UpdatePrivacy();
     }
+
+    private void SaveTranscript_Click(object sender, RoutedEventArgs e) =>
+        HistoryActions.SaveTranscript(this, captions.History, "Biên bản phiên dịch trực tiếp • LiveCaptionVN", text => StatusText.Text = text);
 
     private void Overlay_Click(object sender, RoutedEventArgs e)
     {

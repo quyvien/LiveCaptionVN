@@ -25,7 +25,7 @@ def reply(payload):
 def load_translation():
     import torch
     from transformers import MarianMTModel, MarianTokenizer
-    from subtitle_translation import translate_subtitle
+    from subtitle_translation import rewrite_outside_terms, translate_subtitle
 
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     path = root / "models" / "opus-mt-en-vi"
@@ -39,12 +39,13 @@ def load_translation():
             result = model.generate(**inputs, max_new_tokens=budget, num_beams=2, no_repeat_ngram_size=4)
         return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
 
-    def run(text):
+    def run(text, glossary):
         # Keep technical phrases together so an isolated acronym does not change their meaning.
-        text = re.sub(r"\bAPI latency\b", "API response delay", text, flags=re.I)
-        return {"text": translate_subtitle(text, translate, preserve_numbers=True)}
+        # A glossary entry for the phrase wins over this rewrite.
+        text = rewrite_outside_terms(text, [(re.compile(r"\bAPI latency\b", re.I), "API response delay")], glossary)
+        return {"text": translate_subtitle(text, translate, preserve_numbers=True, glossary=glossary)}
 
-    return lambda request: run(request["text"].strip())
+    return lambda request: run(request["text"].strip(), request.get("glossary") or ())
 
 
 def load_voice():

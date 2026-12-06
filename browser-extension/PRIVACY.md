@@ -20,9 +20,9 @@ Dữ liệu tiện ích gửi đi, chỉ sau khi bạn đã ghép nối và bấ
 
 Dữ liệu đó chỉ được gửi tới app LiveCaptionVN chạy trên chính máy tính của bạn, ở địa chỉ `127.0.0.1:18765`, kèm mã ghép nối bạn dán vào. Địa chỉ này không rời khỏi máy bạn. Tiện ích không liên lạc với máy chủ nào khác.
 
-Nhận giọng nam/nữ: trong lúc dịch, tiện ích nghe âm thanh của đúng tab đã ghép nối (quyền `tabCapture`, trong một trang ẩn của tiện ích). Tiện ích chỉ đo cao độ giọng nói, khoảng 4 con số mỗi giây, rồi gửi các con số đó tới app trên máy bạn để app chọn giọng đọc nam hay nữ. Âm thanh không được ghi lại, không được lưu và không được gửi đi đâu. Việc nghe dừng ngay khi bạn ngắt kết nối hoặc đóng tab. Trong lúc nghe, tab không phát tiếng ra loa, giống như khi bị tắt tiếng.
+Nhận giọng nam/nữ: trong lúc dịch, tiện ích nghe âm thanh của đúng tab đã ghép nối (quyền `tabCapture`, trong một trang ẩn của tiện ích). Tiện ích chỉ đo cao độ giọng nói, khoảng 4 con số mỗi giây, rồi gửi các con số đó tới app trên máy bạn để app chọn giọng đọc nam hay nữ. Âm thanh không được ghi lại, không được lưu và không được gửi đi đâu. Việc nghe dừng ngay khi bạn ngắt kết nối hoặc đóng tab. Trong lúc nghe, tab không phát tiếng ra loa, giống như khi bị tắt tiếng; nếu bạn chọn giữ tiếng gốc **Nhỏ** hoặc **Vừa**, trang ẩn phát lại chính âm thanh đó ra loa ở mức nhỏ, ngay trên máy bạn.
 
-Lưu trữ: phiên hiện tại (tab, mã ghép nối, việc tiện ích đã tắt tiếng tab hay chưa) được giữ trong bộ nhớ phiên của trình duyệt và bị xóa khi bạn ngắt kết nối hoặc đóng trình duyệt. Tiện ích không lưu lịch sử xem, không dùng cookie, không theo dõi bạn.
+Lưu trữ: phiên hiện tại (tab, mã ghép nối, việc tiện ích đã tắt tiếng tab hay chưa) được giữ trong bộ nhớ phiên của trình duyệt và bị xóa khi bạn ngắt kết nối hoặc đóng trình duyệt. Mức tiếng gốc bạn chọn (Tắt, Nhỏ, Vừa) được nhớ trong bộ nhớ của tiện ích để dùng cho lần sau. Tiện ích không lưu lịch sử xem, không dùng cookie, không theo dõi bạn.
 
 Không bán, không chia sẻ, không dùng dữ liệu cho quảng cáo hay mục đích nào khác ngoài việc dịch trong app của bạn.
 
@@ -50,9 +50,9 @@ What the extension sends, only after you have paired and clicked "Dịch video n
 
 This data is sent only to the LiveCaptionVN app running on your own computer, at `127.0.0.1:18765`, together with the pairing code you pasted. That address never leaves your machine. The extension contacts no other server.
 
-Male/female voice: while a session runs, the extension listens to the audio of the paired tab only (`tabCapture` permission, in a hidden extension page). It measures only the speaking pitch, about four numbers per second, and sends those numbers to the app on your computer so it can read with a male or female voice. The audio is never recorded, stored or sent anywhere. Listening stops as soon as you disconnect or close the tab. While it listens, the tab does not play through your speakers, as if muted.
+Male/female voice: while a session runs, the extension listens to the audio of the paired tab only (`tabCapture` permission, in a hidden extension page). It measures only the speaking pitch, about four numbers per second, and sends those numbers to the app on your computer so it can read with a male or female voice. The audio is never recorded, stored or sent anywhere. Listening stops as soon as you disconnect or close the tab. While it listens, the tab does not play through your speakers, as if muted; if you choose to keep the original **Low** or **Medium**, the hidden page plays that same audio back through your speakers at a low level, on your computer only.
 
-Storage: the current session (tab, pairing code, whether the extension muted the tab) is kept in the browser's session storage and is removed when you disconnect or close the browser. The extension keeps no watch history, uses no cookies and does not track you.
+Storage: the current session (tab, pairing code, whether the extension muted the tab) is kept in the browser's session storage and is removed when you disconnect or close the browser. The original-sound level you pick (Off, Low, Medium) is kept in the extension's local storage for next time. The extension keeps no watch history, uses no cookies and does not track you.
 
 Nothing is sold, shared, or used for advertising or any purpose other than translating in your own app.
 

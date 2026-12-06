@@ -85,7 +85,7 @@ Giọng đọc luôn là tiếng Việt (VieNeu hoặc Piper), bất kể ngôn 
 
 1. Mở video, rồi **tải lại trang (F5)**. Lần đầu sau khi cài tiện ích, bước tải lại này là bắt buộc.
 2. Trong app, chọn **YouTube & web** ở thanh bên trái. Một mã dài hiện ra, bấm **Chép mã**.
-3. Trên tab video, bấm biểu tượng tiện ích, dán mã vào ô và bấm **Dịch video này**. Tiện ích tắt tiếng gốc của tab để bạn nghe giọng Việt.
+3. Trên tab video, bấm biểu tượng tiện ích, dán mã vào ô và bấm **Dịch video này**. Tiện ích tắt tiếng gốc của tab để bạn nghe giọng Việt. Muốn vẫn nghe tiếng gốc thật nhỏ phía sau (như phim lồng tiếng), chọn **Nhỏ (10%)** hoặc **Vừa (25%)** ở ô **Tiếng gốc khi app đọc tiếng Việt** trong tiện ích.
 4. Bật phụ đề **bằng ngôn ngữ gốc của video** (một trong 10 ngôn ngữ ở mục 4) trên trình phát. Nếu phụ đề đã bật sẵn, tắt rồi bật lại một lần.
    - YouTube: **CC →** ngôn ngữ của video, ví dụ **English**, **Japanese** hoặc **English (auto-generated)**.
    - Netflix: biểu tượng hộp thoại → **Phụ đề:** ví dụ **English [CC]**, **日本語**, **한국어**.
@@ -98,6 +98,8 @@ Mẹo:
 
 - Nên tạm dừng video khoảng 20–30 giây lúc đầu để app nạp xong giọng đọc.
 - Giọng đọc mặc định là **Tự động**: người nói là nữ thì app đọc bằng **Quỳnh Anh**, là nam thì đọc bằng **Xuân Vĩnh**. Khi đổi người nói, giọng đổi theo sau khoảng một câu. Nếu nhận sai (nhạc nền to, giọng trẻ em…), chọn hẳn **Xuân Vĩnh** hoặc **Quỳnh Anh** ở góc trên bên phải.
+- Video hội thoại (phim, phỏng vấn): chọn giọng **Hai giọng (hội thoại)**. Mỗi khi phụ đề đổi lượt người nói (dòng bắt đầu bằng `-` hoặc `>>`), app đổi sang giọng còn lại.
+- Mở lại một video đã xem: các câu đã dịch được lấy lại ngay từ bộ nhớ đệm trên máy, không phải chờ dịch lại.
 - **Tắt giọng đọc** để chỉ xem phụ đề. **Dừng phiên** để kết thúc; tiếng gốc của tab được bật lại.
 - Phụ đề tiếng Việt, phụ đề YouTube tự dịch và các ngôn ngữ ngoài danh sách ở mục 4 bị bỏ qua; app nhắc **“Bật phụ đề (CC)”**.
 - Đổi phụ đề giữa chừng (ví dụ từ English sang 日本語) thì app chuyển theo: dịch phụ đề đang hiện, rồi dịch trước cả video khi trình phát tải xong phụ đề mới.
@@ -118,6 +120,16 @@ Chế độ này có độ trễ vài giây vì app phải nghe xong câu mới 
 1. Chọn **Video & SRT** ở thanh bên trái.
 2. Bấm **Mở video trong máy**. Nếu cùng thư mục có tệp `.srt` trùng tên, app tự dùng; nếu không, bấm **Mở SRT**. Tệp SRT không ghi ngôn ngữ, nên hãy chọn đúng **Ngôn ngữ phụ đề** (mục 4); đổi lựa chọn sau khi đã chuẩn bị thì app dịch lại.
 3. Bấm **Chuẩn bị**, rồi **Bắt đầu / tiếp tục**.
+
+Video không có phụ đề: bấm **Tạo phụ đề từ âm thanh**. Whisper nghe cả video trên máy (mất vài phút) và lưu tệp `.srt` cùng tên cạnh video, lần sau app tự dùng.
+
+Lưu để xem lại không cần mạng: bấm **Lưu bản lồng tiếng**. App dịch và tạo giọng cho cả video, lưu vào thư mục `<tên video>.lcvn-dub` cạnh video, kèm phụ đề tiếng Việt `<tên video>.vi.srt` dùng được với mọi trình phát. Bạn vẫn xem tiếp được trong lúc app lưu; bấm **Dừng lưu** để dừng, lần sau bấm lại thì app làm tiếp từ câu đang dở. Lần sau mở video, app phát ngay bản đã lưu mà không cần nạp mô hình. Muốn chép video sang máy khác, chép cả thư mục `.lcvn-dub` đi kèm.
+
+## 7a. Từ điển thuật ngữ, sổ tay và biên bản
+
+- **Từ điển thuật ngữ** (thanh bên trái): mỗi dòng một thuật ngữ, dạng `machine learning = học máy`. App vẫn dịch cả câu nhưng luôn dùng đúng chữ bạn chọn. Muốn giữ nguyên một tên riêng, viết nó ở cả hai bên (`Claude Code = Claude Code`). Áp dụng cho phụ đề tiếng Anh.
+- **Sổ tay**: nhấn đúp một câu trong **Lịch sử** (hoặc chuột phải → **Lưu vào sổ tay**, hoặc phím **S**) để lưu câu đó. Mở **Sổ tay** ở thanh bên trái để ôn: tích **Che bản dịch** để tự kiểm tra, bấm **Xuất cho Anki…** để tạo tệp nhập vào Anki (Tệp → Nhập).
+- **Lưu biên bản…** (cạnh tiêu đề Lịch sử): lưu cả phiên thành tệp văn bản, gồm giờ, câu gốc và bản dịch. Dùng được cho cuộc họp, buổi học hay video.
 
 ## 8. Phụ đề nổi trên video toàn màn hình
 
@@ -158,6 +170,7 @@ Các mô hình đã tải **không** phải tải lại khi cập nhật.
 ## 12. Quyền riêng tư và giấy phép
 
 - Nhận dạng giọng nói, dịch và giọng đọc đều chạy trên máy bạn. Âm thanh không được lưu và không được gửi đi.
+- Trên máy bạn, app lưu: bản dịch đã làm (bộ nhớ đệm, để mở lại video nhanh), từ điển thuật ngữ và sổ tay trong `%LOCALAPPDATA%\LiveCaptionVN-data`. Bản lồng tiếng và biên bản chỉ được lưu khi bạn bấm nút lưu, ở chỗ bạn chọn hoặc cạnh video.
 - Tiện ích chỉ gửi phụ đề và vị trí phát tới chính app trên máy bạn (địa chỉ `127.0.0.1`), sau khi bạn ghép nối và bấm **Dịch video này**. Xem chi tiết trong `browser-extension/PRIVACY.md`.
 - Mô hình dùng trong app:
   - NLLB-200 (gói Nghe trực tiếp): **chỉ dùng phi thương mại** (CC-BY-NC-4.0).

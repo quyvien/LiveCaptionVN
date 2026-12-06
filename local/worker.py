@@ -49,7 +49,7 @@ def load_translation(root):
         if src not in SOURCES:
             raise ValueError("Unsupported source language.")
         if src == "eng_Latn":
-            return {"text": translate_subtitle(text, translate)}
+            return {"text": translate_subtitle(text, translate, glossary=request.get("glossary") or ())}
         # The subtitle clean-up rules are written for English; other languages only lose sound tags and loops.
         return {"text": tidy_result(translate(tidy_result(" ".join(text.split())), src))}
 

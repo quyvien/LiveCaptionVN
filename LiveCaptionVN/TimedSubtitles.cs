@@ -38,6 +38,27 @@ public static class TimedSubtitles
     }
 }
 
+/// <summary>Who says each line of a dialogue: a line that opens with a turn marker ("- ", "– ", ">>")
+/// goes to the other speaker; any other line stays with the one before. Two speakers, 0 and 1.</summary>
+public static class DialogueTurns
+{
+    // A dash before a digit may be a minus sign ("-5 degrees"), so it is not a turn.
+    private static readonly Regex Marker = new(@"^\s*(?:>>+|[-–—]\s*(?=[^\d\s\-–—]))", RegexOptions.CultureInvariant);
+    public static bool StartsTurn(string text) => Marker.IsMatch(text);
+    public static IReadOnlyDictionary<string, int> Assign(IEnumerable<SubtitleCue> cues)
+    {
+        var result = new Dictionary<string, int>();
+        int speaker = 0;
+        bool any = false;
+        foreach (var cue in cues.OrderBy(x => x.Start))
+        {
+            if (StartsTurn(cue.English)) { speaker = any ? 1 - speaker : 0; any = true; }
+            result[cue.Id] = speaker;
+        }
+        return result;
+    }
+}
+
 public static class YouTubeTrack
 {
     private static readonly Regex SentenceEnd = new(@"[.!?…。！？][""'”’)\]」』]*$", RegexOptions.CultureInvariant);
@@ -61,6 +82,7 @@ public static class YouTubeTrack
             string text = WebUtility.HtmlDecode(Regex.Replace(piece.Text, @"\s+", " ")).Trim();
             if (text.Length == 0 || text.StartsWith('[') && text.EndsWith(']')) continue; // [Music], [Applause]
             if (words.Count > 0 && piece.Start - end > pauseSeconds) Flush();
+            if (words.Count > 0 && DialogueTurns.StartsTurn(text)) Flush(); // A new speaker starts a new sentence.
             if (words.Count == 0) start = piece.Start;
             words.AddRange(text.Split(' '));
             // The last word of an auto-caption window keeps the window's end; do not let it hold the slot.
@@ -92,7 +114,7 @@ public interface IStagedVideoPreparation : IVideoPreparation
 
 // YouTube full-track mode: OPUS-MT text ahead of time, VieNeu audio for the near window.
 internal sealed class BrowserTrackPreparation(Func<SubtitleCue, CancellationToken, Task<string>> translate,
-    IReadbackAudio audio, Func<string> voice) : IStagedVideoPreparation
+    IReadbackAudio audio, Func<string> voice, Func<SubtitleCue, string>? cueVoice = null) : IStagedVideoPreparation
 {
     internal const double MaxTempo = 1.35;
     public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token) => translate(cue, token);
@@ -100,7 +122,7 @@ internal sealed class BrowserTrackPreparation(Func<SubtitleCue, CancellationToke
         => await PrepareAsync(cue, await TranslateAsync(cue, token).ConfigureAwait(false), token).ConfigureAwait(false);
     public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
     {
-        string speaker = voice();
+        string speaker = cueVoice?.Invoke(cue) ?? voice();
         var wav = await audio.SynthesizeAsync(vietnamese, speaker, token).ConfigureAwait(false);
         Diagnostics.Mark("video_audio_ready", cue.Id);
         return new(cue, vietnamese, wav, speaker);
@@ -134,7 +156,9 @@ public sealed class LocalVideoPreparation(LocalWorker worker) : IVideoPreparatio
         Diagnostics.Mark("video_audio_ready", cue.Id);
         return new(cue, vi, audio);
     }
-    public async Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
+    public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token) => cached(cue, token);
+    private Func<SubtitleCue, CancellationToken, Task<string>> cached => field ??= TranslationCache.Wrap("nllb", TranslateFreshAsync);
+    private async Task<string> TranslateFreshAsync(SubtitleCue cue, CancellationToken token)
     {
         Diagnostics.Mark("video_translate_request", cue.Id);
         var source = SourceLanguages.Resolve(cue.Language, cue.English);

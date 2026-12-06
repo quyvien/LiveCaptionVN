@@ -3,7 +3,7 @@ namespace LiveCaptionVN;
 // Called on the window dispatcher. Translation and speech have separate bounded queues.
 internal sealed class BrowserDub(
     Func<SubtitleCue, CancellationToken, Task<string>> translate, IReadbackAudio audio,
-    Action<CaptionUpdate> caption, Action<string, string> progress, Action<string> error, Func<string> voice)
+    Action<CaptionUpdate> caption, Action<string, string> progress, Action<string> error, Func<SubtitleCue, string> voice)
 {
     private readonly Queue<(SubtitleCue Cue, DateTimeOffset Received)> pending = [];
     private sealed class Segment(string englishText)
@@ -133,7 +133,7 @@ internal sealed class BrowserDub(
                         current.Start();
                         speech = current;
                     }
-                    if (!speech.Enqueue(update, voice(), item.Received))
+                    if (!speech.Enqueue(update, voice(item.Cue), item.Received))
                     {
                         progress(item.Cue.Id, "Bỏ đọc • giọng đọc đang lỗi");
                         Diagnostics.Mark("youtube_read_dropped", item.Cue.Id);

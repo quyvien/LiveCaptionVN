@@ -507,8 +507,10 @@ console.log('PASS extension: pitch of male (110–140 Hz) and female (215–250 
     runtime: { id: 'test', getURL: path => 'chrome-extension://test/' + path, getContexts: async () => [],
       onMessage: { addListener: cb => { listener = cb; } },
       sendMessage: async message => { toOffscreen.push(message); return { ok: true }; } },
-    storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } } }
+    storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } },
+      local: { get: async () => ({ originalVolume: stored }), set: async value => { stored = value.originalVolume; } } }
   };
+  let stored = 0.1;
   const ctx = vm.createContext({ chrome: mock, URL, AbortSignal, crypto: webcrypto, Date,
     importScripts: () => vm.runInContext(sitesSource, ctx),
     fetch: async (url, options) => { posted.push(JSON.parse(options.body)); return { ok: true, status: 200 }; } });
@@ -517,7 +519,14 @@ console.log('PASS extension: pitch of male (110–140 Hz) and female (215–250 
   const started = await ask({ type: 'configure', token: 'B'.repeat(48) }, { url: 'chrome-extension://test/popup.html' });
   assert.equal(started.voice, true);
   assert.equal(muted, false, 'tab capture keeps the tab silent; no mute');
-  assert.deepEqual(JSON.parse(JSON.stringify(toOffscreen[0])), { target: 'offscreen', type: 'capture', streamId: 'stream-9' });
+  assert.deepEqual(JSON.parse(JSON.stringify(toOffscreen[0])), { target: 'offscreen', type: 'capture', streamId: 'stream-9', volume: 0.1 });
+  // The original soundtrack level: saved, sent to the live capture, and only the offered levels.
+  assert.deepEqual(JSON.parse(JSON.stringify(await ask({ type: 'volume', volume: 0.25 }, { url: 'chrome-extension://test/popup.html' }))), { ok: true, applied: true });
+  assert.equal(stored, 0.25);
+  assert.deepEqual(JSON.parse(JSON.stringify(toOffscreen.at(-1))), { target: 'offscreen', type: 'volume', volume: 0.25 });
+  assert.equal((await ask({ type: 'volume', volume: 1 }, { url: 'chrome-extension://test/popup.html' })).ok, false, 'full volume is not offered');
+  assert.equal(listener({ type: 'volume', volume: 0 }, { url: 'chrome-extension://test/offscreen.html' }, () => {}), undefined, 'only the popup sets the level');
+  assert.equal(stored, 0.25);
   const offscreen = { url: 'chrome-extension://test/offscreen.html' };
   const now = Date.now();
   listener({ type: 'pitch', at: now - 1000, hz: 212 }, offscreen, () => {});
@@ -535,5 +544,5 @@ console.log('PASS extension: pitch of male (110–140 Hz) and female (215–250 
   assert.equal(posted.at(-1).pitch, undefined, 'no pitch while paused');
   await ask({ type: 'disconnect' }, { url: 'chrome-extension://test/popup.html' });
   assert.equal(toOffscreen.at(-1).type, 'stop'); assert.equal(closed, 1);
-  console.log('PASS extension: tab audio captured instead of muting, pitch placed on the video clock once, stopped on disconnect');
+  console.log('PASS extension: tab audio captured instead of muting, original kept at the chosen level, pitch placed on the video clock once, stopped on disconnect');
 }

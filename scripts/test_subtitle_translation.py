@@ -4,7 +4,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "local"))
-from subtitle_translation import tidy_result, translate_subtitle  # noqa: E402
+import re  # noqa: E402
+from subtitle_translation import rewrite_outside_terms, tidy_result, translate_subtitle  # noqa: E402
 
 
 def echo(text):
@@ -86,6 +87,85 @@ class ResultClean(unittest.TestCase):
 
     def test_translation_goes_through_the_result_clean_up(self):
         self.assertEqual(translate_subtitle("Stop.", lambda _: "Dừng lại dừng lại dừng lại."), "Dừng lại.")
+
+class Glossary(unittest.TestCase):
+    # The user's term list: each English term comes out as the Vietnamese they chose.
+    @staticmethod
+    def model(table):
+        seen = []
+        def translate(text):
+            seen.append(text)
+            return table.get(text, text)
+        return translate, seen
+
+    def test_term_rides_through_as_a_name_like_token(self):
+        # Around "(X1)" the model lost the sense of "train" ("đi xe lửa"); around "Xa" it keeps it.
+        translate, seen = self.model({"We train a Xa on the Xb every day.": "Chúng tôi huấn luyện một Xa trên Xb mỗi ngày."})
+        result = translate_subtitle("We train a machine learning model on the GPU every day.", translate,
+                                    glossary=[("machine learning model", "mô hình học máy"), ("gpu", "card đồ họa")])
+        self.assertEqual(seen, ["We train a Xa on the Xb every day."])
+        self.assertEqual(result, "Chúng tôi huấn luyện một mô hình học máy trên card đồ họa mỗi ngày.")
+
+    def test_marker_when_a_token_is_lost(self):
+        translate, seen = self.model({
+            "We use Xa every day.": "Chúng ta dùng X mỗi ngày.",
+            "We use (X1) every day.": "Chúng ta dùng (X1) mỗi ngày."})
+        result = translate_subtitle("We use Kubernetes every day.", translate, glossary=[("Kubernetes", "K8s")])
+        self.assertEqual(result, "Chúng ta dùng K8s mỗi ngày.")
+        self.assertEqual(seen, ["We use Xa every day.", "We use (X1) every day."])
+
+    def test_text_that_already_says_xa_uses_markers(self):
+        translate, seen = self.model({})
+        translate_subtitle("Xa met the GPU team.", translate, glossary=[("GPU", "card đồ họa")])
+        self.assertFalse(any(" Xa" in text or text.endswith("Xb") for text in seen[1:]))
+        self.assertTrue(all("(X" in text for text in seen))
+
+    def test_lost_marker_still_gets_the_term(self):
+        # Neither way worked: the text around the term is translated in pieces.
+        translate, _ = self.model({"We use": "Chúng ta dùng", "every day.": "mỗi ngày."})
+        result = translate_subtitle("We use Kubernetes every day.", lambda t: "Câu bị hỏng." if "Xa" in t or "(X1)" in t else translate(t),
+                                    glossary=[("Kubernetes", "K8s")])
+        self.assertEqual(result, "Chúng ta dùng K8s mỗi ngày.")
+
+    def test_any_case_longest_first_and_every_occurrence(self):
+        result = translate_subtitle("Machine Learning and machine learning models.", echo,
+                                    glossary=[("machine learning", "học máy"), ("machine learning models", "các mô hình học máy")])
+        self.assertEqual(result, "Học máy and các mô hình học máy.")
+
+    def test_whole_words_only(self):
+        translate, seen = self.model({"The Xa is rapid.": "Xa rất nhanh."})
+        result = translate_subtitle("The API is rapid.", translate, glossary=[("API", "giao diện lập trình"), ("pi", "số pi")])
+        self.assertEqual(result, "Giao diện lập trình rất nhanh.")
+        self.assertEqual(seen, ["The Xa is rapid."])
+
+    def test_keep_a_name_as_written(self):
+        self.assertEqual(translate_subtitle("Ask Claude Code.", echo, glossary=[("claude code", "Claude Code")]), "Ask Claude Code.")
+
+    def test_bad_entries_are_ignored(self):
+        self.assertEqual(translate_subtitle("Hello there.", echo, glossary=[("", "x"), ("hello",), None, ("there", " ")]), "Hello there.")
+
+    def test_user_term_wins_over_built_in_rewrites(self):
+        seen = []
+        translate_subtitle("Let's give it a shot today.", lambda t: seen.append(t) or t, glossary=[("give it a shot", "thử một phen")])
+        self.assertFalse(any("We should try it" in text for text in seen))
+        rule = [(re.compile(r"\bAPI latency\b", re.I), "API response delay")]
+        self.assertEqual(rewrite_outside_terms("API latency matters.", rule, [("API latency", "độ trễ API")]), "API latency matters.")
+        self.assertEqual(rewrite_outside_terms("API latency matters.", rule),
+                         "API response delay matters.")
+
+    def test_a_number_in_the_glossary_is_a_term(self):
+        result = translate_subtitle("The answer is 42.", echo, preserve_numbers=True, glossary=[("42", "bốn mươi hai")])
+        self.assertEqual(result, "The answer is bốn mươi hai.")
+
+    def test_numbers_beside_a_term(self):
+        result = translate_subtitle("Run 3 GPU jobs.", echo, preserve_numbers=True, glossary=[("GPU", "card đồ họa")])
+        self.assertEqual(result, "Run 3 card đồ họa jobs.")
+
+
+class SpeakerMarkers(unittest.TestCase):
+    def test_turn_markers_are_not_read(self):
+        self.assertEqual(translate_subtitle(">> Hello there.", echo), "Hello there.")
+        self.assertEqual(translate_subtitle(">>Yes, it is.", echo), "Yes, it is.")
 
 
 if __name__ == "__main__":
