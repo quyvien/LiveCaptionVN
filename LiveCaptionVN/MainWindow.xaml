@@ -108,8 +108,10 @@
    </Border>
 
    <DockPanel Grid.Row="4" Margin="28,18,28,6">
-    <TextBlock Text="LỊCH SỬ" Style="{StaticResource SectionHead}"/>
-    <TextBlock Text="mới nhất trước · chỉ giữ trong bộ nhớ" Style="{StaticResource Note}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Bottom"/>
+    <Button x:Name="SaveTranscriptButton" DockPanel.Dock="Right" Content="Lưu biên bản…" Click="SaveTranscript_Click" Style="{StaticResource ActionButton}"
+            ToolTip="Lưu cả phiên (giờ, câu gốc, bản dịch) thành tệp văn bản"/>
+    <TextBlock Text="LỊCH SỬ" Style="{StaticResource SectionHead}" VerticalAlignment="Bottom"/>
+    <TextBlock Text="mới nhất trước · nhấn đúp một câu để lưu vào sổ tay" Style="{StaticResource Note}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Bottom"/>
    </DockPanel>
    <ListBox Grid.Row="5" x:Name="HistoryList" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Rule}" Background="Transparent" Margin="28,0,28,0"
             ItemTemplate="{StaticResource EntryTemplate}" ItemContainerStyle="{StaticResource EntryItem}"

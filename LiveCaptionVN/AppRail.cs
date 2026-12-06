@@ -64,7 +64,23 @@ public sealed class AppRail : Border
         updateNotice = new StackPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
         updateNotice.Children.Add(updateText); updateNotice.Children.Add(restartButton);
         bottom.Children.Add(updateNotice);
-        var overlay = new Button { Style = Theme.Style("RailButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Cửa sổ phụ đề nổi trên video, kéo thả và ghim được" };
+        // Shared by every mode: the term list the translators apply and the learner's notebook.
+        foreach (var (icon, text, tip, open) in new (string, string, string, Action)[]
+        {
+            ("", "Từ điển thuật ngữ", "Chọn cách dịch cố định cho tên riêng và thuật ngữ", () => ToolWindows.ShowGlossary(Window.GetWindow(this))),
+            ("", "Sổ tay", "Câu đã lưu từ lịch sử phụ đề; xuất sang Anki", () => ToolWindows.ShowNotebook(Window.GetWindow(this)))
+        })
+        {
+            var tool = new Button { Style = Theme.Style("RailButton"), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 8), ToolTip = tip };
+            var toolContent = new StackPanel { Orientation = Orientation.Horizontal };
+            toolContent.Children.Add(new TextBlock { Text = icon, FontFamily = Theme.Font("IconFont"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            toolContent.Children.Add(new TextBlock { Text = text, FontFamily = Theme.Font("UiFont"), FontSize = 14 });
+            tool.Content = toolContent;
+            AutomationLabel(tool, text);
+            tool.Click += (_, _) => open();
+            bottom.Children.Add(tool);
+        }
+        var overlay =new Button { Style = Theme.Style("RailButton"), Padding = new Thickness(12, 8, 12, 8), ToolTip = "Cửa sổ phụ đề nổi trên video, kéo thả và ghim được" };
         var overlayContent = new StackPanel { Orientation = Orientation.Horizontal };
         overlayContent.Children.Add(new TextBlock { Text = "", FontFamily = Theme.Font("IconFont"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
         overlayContent.Children.Add(new TextBlock { Text = "Phụ đề nổi", FontFamily = Theme.Font("UiFont"), FontSize = 14 });

@@ -27,6 +27,9 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
     // is not ready in time: a voice change never costs a sentence. Cues due within RevoiceLead
     // seconds keep their audio, since a new one could not be ready before they start.
     public Func<string?>? CurrentVoice { get; set; }
+    // Per sentence, when speakers take different voices (dialogue); wins over CurrentVoice.
+    public Func<SubtitleCue, string?>? CueVoice { get; set; }
+    private string? VoiceFor(SubtitleCue cue) => CueVoice is { } perCue ? perCue(cue) : CurrentVoice?.Invoke();
     internal const double RevoiceLead = 5;
     private readonly ConcurrentDictionary<string, bool> revoiceFailed = new(); // "cue|voice", tried once.
     public int Revoiced { get; private set; }
@@ -81,11 +84,10 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
         var window = cues.Where(x => x.End > position && x.Start <= position + 45).Take(8).ToArray();
         var keep = window.Select(x => x.Id).ToHashSet();
         foreach (var id in prepared.Keys.Where(x => !keep.Contains(x))) prepared.TryRemove(id, out _);
-        var redo = CurrentVoice?.Invoke() is string voice
-            ? window.Where(x => x.Start >= position + RevoiceLead && prepared.TryGetValue(x.Id, out var made)
-                && made.Voice is not null && made.Voice != voice && !revoiceFailed.ContainsKey(x.Id + "|" + voice))
-                .Select(x => x.Id).ToHashSet()
-            : [];
+        var redo = window.Where(x => x.Start >= position + RevoiceLead && VoiceFor(x) is string voice
+                && prepared.TryGetValue(x.Id, out var made) && made.Voice is not null && made.Voice != voice
+                && !revoiceFailed.ContainsKey(x.Id + "|" + voice))
+            .Select(x => x.Id).ToHashSet();
         if (backend is IStagedVideoPreparation staged && translateTask.IsCompleted)
         {
             // Translation and speech run in separate workers: translate nearest-first to the end of
@@ -167,7 +169,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             // A failed re-voice keeps the old audio; only a cue with no audio reports an error.
             catch (Exception ex) when (again)
             {
-                if (CurrentVoice?.Invoke() is string failedVoice) revoiceFailed[cue.Id + "|" + failedVoice] = true;
+                if (VoiceFor(cue) is string failedVoice) revoiceFailed[cue.Id + "|" + failedVoice] = true;
                 Diagnostics.Mark("video_revoice_failed", cue.Id, new { error = ex.GetType().Name });
             }
             catch (Exception ex) { if (!token.IsCancellationRequested) preparationErrors[cue.Id] = ex is UserMessageException ? ex.Message : "Kiểm tra model/runtime trên máy"; }
