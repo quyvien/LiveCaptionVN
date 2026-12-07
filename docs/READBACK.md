@@ -58,7 +58,7 @@ dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --config
 5. Thử tắt đọc giữa câu, bật lại, đổi giọng, Bắt đầu–Dừng–Bắt đầu và đóng app trong lúc đang đọc: tiếng đọc phải dừng, đoạn cũ không tự phát lại. Với video nhanh, kiểm tra thông báo bỏ đoạn chờ nhưng lịch sử phụ đề vẫn giữ đầy đủ các câu chốt.
 6. Nếu gặp lỗi TTS, ghi thông báo ở dòng đọc và kiểm tra phụ đề vẫn tiếp tục. Không gửi khóa. Báo tên thiết bị, giọng đã chọn, tiếng AI có gây thêm phụ đề không, và Dừng có dừng tiếng không.
 
-Thử cả bật đọc trước Bắt đầu và bật giữa phiên. Kiểm tra đổi đầu ra bằng Dừng rồi Bắt đầu lại. Kết quả các ca thật cần cập nhật vào `TEST-RESULTS.md`, không coi các test giả lập là nghiệm thu thu/phát thật.
+Thử cả bật đọc trước Bắt đầu và bật giữa phiên. Kiểm tra đổi đầu ra bằng Dừng rồi Bắt đầu lại. Kết quả các ca thật cần cập nhật vào [TEST-RESULTS.md](reports/TEST-RESULTS.md), không coi các test giả lập là nghiệm thu thu/phát thật.
 
 Luồng mặc định một lần Bắt đầu, nút tắt giọng và câu chốt đến trong lúc khởi động đã được bổ sung vào kiểm tra WPF. Xem [YOUTUBE-ACCEPTANCE.md](YOUTUBE-ACCEPTANCE.md) để thực hiện và ghi nhận các ca nghiệm thu thực tế.
 

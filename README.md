@@ -2,11 +2,11 @@
 
 > **Người dùng:** chỉ cần tải `LiveCaptionVN-win-Setup.exe` và làm theo **[Hướng dẫn cài đặt và sử dụng](HUONG-DAN-CAI-DAT.md)**. Không cần cài .NET, Python hay chạy lệnh nào. Phần bên dưới dành cho người phát triển.
 
-**Luồng mới:** nút **Phụ đề nổi** mở cửa sổ kéo thả, ghim, chọn song ngữ/Việt và bật/tắt giọng. Nút **Xem video + SRT / YouTube** mở trình phát video cục bộ, tự nhận SRT cùng tên và chuẩn bị NLLB/Piper trước mốc phát. Tiện ích Chrome/Edge đồng bộ vị trí YouTube thật; nếu không có track tiếng Anh có thể truy cập, dùng SRT được phép sử dụng hoặc chuyển sang phiên dịch trực tiếp. Xem [cách chạy và kiểm thử](LiveCaptionVN/VIDEO-MODE.md) và [kết quả triển khai](LiveCaptionVN/IMPLEMENTATION-2026-11-14.md).
+**Luồng mới:** nút **Phụ đề nổi** mở cửa sổ kéo thả, ghim, chọn song ngữ/Việt và bật/tắt giọng. Nút **Xem video + SRT / YouTube** mở trình phát video cục bộ, tự nhận SRT cùng tên và chuẩn bị NLLB/Piper trước mốc phát. Tiện ích Chrome/Edge đồng bộ vị trí YouTube thật; nếu không có track tiếng Anh có thể truy cập, dùng SRT được phép sử dụng hoặc chuyển sang phiên dịch trực tiếp. Xem [cách chạy và kiểm thử](docs/VIDEO-MODE.md) và [kết quả triển khai](docs/reports/IMPLEMENTATION-2026-11-14.md).
 
 Mục tiêu chính: **lồng tiếng Việt trực tiếp khi xem YouTube trên Windows 11**. Một lần bấm **Bắt đầu** mở cả phiên nghe tiếng Anh, dịch, phụ đề song ngữ và giọng AI trong khi video tiếp tục chạy. Ứng dụng dùng WPF / .NET 10, có backend trên máy và backend Azure chọn riêng.
 
-Cập nhật 14/11/2026: mặc định chọn **Lồng tiếng trên máy**, dùng Whisper.net + NLLB-200 distilled 600M + Piper vi_VN-vais1000-medium, **không cần bất kỳ khóa API nào**. Model đã được tải và thử trên mẫu tiếng Anh ở workspace hiện tại. [Cách tải/cài lại model, kết quả đo và thử YouTube](LiveCaptionVN/LOCAL-MODE.md).
+Cập nhật 14/11/2026: mặc định chọn **Lồng tiếng trên máy**, dùng Whisper.net + NLLB-200 distilled 600M + Piper vi_VN-vais1000-medium, **không cần bất kỳ khóa API nào**. Model đã được tải và thử trên mẫu tiếng Anh ở workspace hiện tại. [Cách tải/cài lại model, kết quả đo và thử YouTube](docs/LOCAL-MODE.md).
 
 Mở video tiếng Anh, giữ chế độ mặc định **Lồng tiếng trên máy**, rồi bấm **Bắt đầu**. Nút **Tắt giọng đọc** chuyển sang chỉ xem phụ đề mà vẫn nghe/dịch video; **Dừng** dừng cả thu âm và giọng AI. Có xử lý theo đoạn và độ trễ vài giây; xem số đo trong hướng dẫn. Azure, Hoài My/Nam Minh được ẩn khỏi giao diện thường vì máy chưa có cấu hình; mã và tài liệu vẫn giữ để dùng sau.
 
@@ -34,10 +34,10 @@ dotnet run --project .\LiveCaptionVN.Checks\LiveCaptionVN.Checks.csproj --config
 
 Khi thử offline, chọn **Mô phỏng** và tắt giọng đọc trước khi Bắt đầu. Khi chỉ kiểm tra đầu ra mặc định, chọn **Kiểm tra âm thanh hệ thống** và tắt đọc trước khi Bắt đầu.
 
-- [Hướng dẫn chi tiết, cấu hình Azure bằng PowerShell, thử video và đo độ trễ](LiveCaptionVN/README.md)
-- [Kết quả build, kiểm tra tự động và các ca âm thanh/Azure còn chờ xác nhận](LiveCaptionVN/TEST-RESULTS.md)
-- [Nghiệm thu lồng tiếng YouTube trên cùng loa/tai nghe](LiveCaptionVN/YOUTUBE-ACCEPTANCE.md)
-- [Sửa lỗi thiếu cấu hình Azure, nhập khóa ẩn và chạy/debug đúng môi trường](LiveCaptionVN/AZURE-SETUP.md)
+- [Hướng dẫn chi tiết, cấu hình Azure bằng PowerShell, thử video và đo độ trễ](docs/DEVELOPER-GUIDE.md)
+- [Kết quả build, kiểm tra tự động và các ca âm thanh/Azure còn chờ xác nhận](docs/reports/TEST-RESULTS.md)
+- [Nghiệm thu lồng tiếng YouTube trên cùng loa/tai nghe](docs/YOUTUBE-ACCEPTANCE.md)
+- [Sửa lỗi thiếu cấu hình Azure, nhập khóa ẩn và chạy/debug đúng môi trường](docs/AZURE-SETUP.md)
 
 Mã đã build và kiểm tra bằng dữ liệu tổng hợp/session giả lập. Chưa xác nhận thu video thật hoặc dịch qua Azure thật; xem bảng kiểm thử trong liên kết trên.
 

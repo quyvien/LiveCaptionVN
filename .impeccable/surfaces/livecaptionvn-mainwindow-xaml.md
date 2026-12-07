@@ -2,7 +2,7 @@
 version: 1
 slug: "livecaptionvn-mainwindow-xaml"
 primary_target: "LiveCaptionVN/MainWindow.xaml"
-related_targets: ["LiveCaptionVN/VideoWindow.cs","LiveCaptionVN/CaptionOverlay.cs"]
+related_targets: ["LiveCaptionVN/Video/VideoWindow.cs","LiveCaptionVN/UI/CaptionOverlay.cs"]
 ---
 
 # LiveCaptionVN desktop shell

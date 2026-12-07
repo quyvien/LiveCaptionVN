@@ -88,7 +88,7 @@ Bộ kiểm tra mở một cửa sổ WPF tạm, phát sự kiện controls tron
 3. Chọn **Kiểm tra âm thanh hệ thống** rồi Bắt đầu. Mở video tiếng Anh trên YouTube hoặc trình phát; kiểm tra nghe rõ qua loa/tai nghe mặc định Windows. Thanh mức phải thay đổi theo tiếng. Chế độ này không tạo phụ đề từ video.
 4. Tạm dừng video và các nguồn âm thanh khác. Sau khoảng một giây, thanh mức về gần 0%, trạng thái chờ âm thanh, không báo lỗi. Phát lại để kiểm tra có nhận tiếng lại.
 5. Dừng → Bắt đầu và phát lại video, lặp ba lượt. Đóng app trong lúc đang thu, mở lại và thử lại để kiểm tra giải phóng thiết bị.
-6. Sau khi cấu hình Azure hợp lệ, giữ **YouTube / video: lồng tiếng Việt** cùng đọc Hoài My, rồi Bắt đầu một lần. Kiểm tra tiếng Anh, tiếng Việt tạm, kết quả chốt và tiếng Việt được đọc trong lúc video chạy. Thử sai cấu hình và ngắt mạng theo bảng trong `TEST-RESULTS.md`; không tắt mạng trong lúc cần dùng dịch vụ khác.
+6. Sau khi cấu hình Azure hợp lệ, giữ **YouTube / video: lồng tiếng Việt** cùng đọc Hoài My, rồi Bắt đầu một lần. Kiểm tra tiếng Anh, tiếng Việt tạm, kết quả chốt và tiếng Việt được đọc trong lúc video chạy. Thử sai cấu hình và ngắt mạng theo bảng trong [TEST-RESULTS.md](reports/TEST-RESULTS.md); không tắt mạng trong lúc cần dùng dịch vụ khác.
 
 Khi báo kết quả, gửi tên chế độ, tên thiết bị hiển thị, thanh mức có phản hồi không, Bắt đầu lại có hoạt động không và nội dung lỗi nếu có. Không gửi khóa. Nếu thanh mức đứng 0 khi vẫn nghe video, kiểm tra trình phát có dùng đúng đầu ra mặc định không; Dừng rồi Bắt đầu sau khi đổi đầu ra. Nếu build báo DLL bị khóa, đóng cửa sổ LiveCaptionVN đang chạy rồi build lại.
 
@@ -109,7 +109,7 @@ Gói được cố định: NAudio 3.3.0 (API `WasapiRecorderBuilder`, process l
 - [Azure: dịch giọng nói liên tục](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-translate-speech)
 - [NAudio: WASAPI recorder và process loopback](https://github.com/naudio/NAudio/blob/main/Docs/WasapiRecorder.md)
 
-Xem `TEST-RESULTS.md` để phân biệt build, kiểm tra tự động và các bước kiểm thử thật còn chờ xác nhận.
+Xem [TEST-RESULTS.md](reports/TEST-RESULTS.md) để phân biệt build, kiểm tra tự động và các bước kiểm thử thật còn chờ xác nhận.
 
 ## Đọc bản dịch bằng giọng AI
 
