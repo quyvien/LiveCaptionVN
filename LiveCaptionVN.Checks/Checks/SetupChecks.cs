@@ -162,13 +162,13 @@ internal static class SetupChecks
     {
         RunSetupService(check);
         string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "LiveCaptionVN"));
-        string worker = File.ReadAllText(Path.Combine(source, "LocalWorker.cs")) + File.ReadAllText(Path.Combine(source, "LocalModels.cs"));
+        string worker = File.ReadAllText(Path.Combine(source, "Local", "LocalWorker.cs")) + File.ReadAllText(Path.Combine(source, "Local", "LocalModels.cs"));
         check(!worker.Contains("Setup-LocalMode.ps1") && !worker.Contains("Setup-YouTubeLocal.ps1") && worker.Contains("“Tải và cài đặt” hoặc “Thử lại”"),
             "Missing-model errors point to the setup card, not unshipped PowerShell scripts");
         // Every model download is pinned by SHA-256, so its URL must name a fixed commit: on a moving branch
         // an upstream retrain replaces the file and every new install fails the checksum (Piper, 2026-11-20).
         string local = Path.Combine(source, "..", "local");
-        var downloads = new[] { Path.Combine(source, "SetupService.cs"), Path.Combine(local, "download_models.py"),
+        var downloads = new[] { Path.Combine(source, "Core", "SetupService.cs"), Path.Combine(local, "download_models.py"),
             Path.Combine(local, "download_youtube_models.py") }.Select(File.ReadAllText).ToArray();
         check(downloads.All(text => !System.Text.RegularExpressions.Regex.IsMatch(text, @"huggingface\.co/[^""\s]+/resolve/(main|master)/"))
             && downloads[1].Contains("resolve/{PIPER_REVISION}/") && downloads[1].Contains("resolve/{WHISPER_REVISION}/"),

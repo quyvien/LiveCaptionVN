@@ -163,7 +163,7 @@ components:
 
 # Design System: LiveCaptionVN
 
-Native Windows 11 desktop (WPF, .NET 10). All sizes are WPF device-independent pixels (1 DIP = 1/96 in), so `px` in the frontmatter means DIP. Every colour, font and style lives in `LiveCaptionVN/Theme.xaml` as a resource key; the key for each token is named in the prose below. Windows load it through `Theme.Resources` (`ThemeConverters.cs`), which swaps the palette for system colours in high-contrast mode, so styles read brushes with `DynamicResource` or `Theme.Brush(key)`, never a literal.
+Native Windows 11 desktop (WPF, .NET 10). All sizes are WPF device-independent pixels (1 DIP = 1/96 in), so `px` in the frontmatter means DIP. Every colour, font and style lives in `LiveCaptionVN/Theme.xaml` as a resource key; the key for each token is named in the prose below. Windows load it through `Theme.Resources` (`UI/ThemeConverters.cs`), which swaps the palette for system colours in high-contrast mode, so styles read brushes with `DynamicResource` or `Theme.Brush(key)`, never a literal.
 
 ## Overview
 

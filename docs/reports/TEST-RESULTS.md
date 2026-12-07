@@ -13,7 +13,7 @@ Build Release: 0 lỗi/cảnh báo. **72 kiểm tra logic + 42 kiểm tra WPF đ
 - Thử mẫu JFK WAV công khai **không có hai biến Azure**: chép tiếng Anh và dịch Việt thành công, Piper sinh WAV không im lặng dài 7,45 giây. Nạp 15,34 s; ASR 1,22 s; NLLB 2,70 s; Piper 0,43 s. Kết quả ở `artifacts/local-smoke/result.json`, giọng mẫu ở `artifacts/local-smoke/translated.wav` (chỉ fixture công khai, không ghi loopback của người dùng).
 - Bộ phát Windows thật chạy và hủy sau 700 ms phát thử: hủy khoảng 32,29 ms. Đã hủy tổng hợp rồi tiếp tục dịch với cùng worker; kết thúc worker giữa lúc dịch khoảng 36,42 ms. Chưa đánh giá chất giọng bằng tai người dùng.
 - **Chưa nghiệm thu YouTube thật:** cần xác nhận video và Piper trên cùng thiết bị, vẫn dịch khi AI đọc, AI không sinh phụ đề, Dừng dừng cả thu/đọc. Chưa có số đo độ trễ từ khi người nói trong video kết thúc tới phụ đề/giọng trên máy.
-- Xem [LOCAL-MODE.md](LOCAL-MODE.md) để tải model, đường dẫn file, lệnh smoke test, phạm vi giấy phép cá nhân/phi thương mại và các bước thử Windows.
+- Xem [LOCAL-MODE.md](../LOCAL-MODE.md) để tải model, đường dẫn file, lệnh smoke test, phạm vi giấy phép cá nhân/phi thương mại và các bước thử Windows.
 
 Các mục Azure và kiểm tra trước dưới đây được giữ lại làm lịch sử; kết quả mode trên máy không chứng minh Azure đã được cấu hình hoặc hoạt động.
 
@@ -21,9 +21,9 @@ Ngày: 13/11/2026, Windows 11 x64, SDK 10.0.404, cấu hình Release.
 
 ## Đã kiểm tra
 
-- Sửa cấu hình Azure: hai biến thực sự thiếu ở Process/User/Machine trong môi trường kiểm tra. Dịch và TTS dùng chung `AzureSpeechSettings` và snapshot của phiên; lỗi thiếu từng biến, xác thực và kết nối được phân biệt. 64 kiểm tra logic và 37 kiểm tra WPF đạt sau lần sửa này. Đã thử tiến trình PowerShell con nhận cấu hình và chẩn đoán chỉ trạng thái, không in khóa. Chưa gọi Azure thật; Run Task/F5 attach cần người dùng xác nhận. Xem [AZURE-SETUP.md](AZURE-SETUP.md).
+- Sửa cấu hình Azure: hai biến thực sự thiếu ở Process/User/Machine trong môi trường kiểm tra. Dịch và TTS dùng chung `AzureSpeechSettings` và snapshot của phiên; lỗi thiếu từng biến, xác thực và kết nối được phân biệt. 64 kiểm tra logic và 37 kiểm tra WPF đạt sau lần sửa này. Đã thử tiến trình PowerShell con nhận cấu hình và chẩn đoán chỉ trạng thái, không in khóa. Chưa gọi Azure thật; Run Task/F5 attach cần người dùng xác nhận. Xem [AZURE-SETUP.md](../AZURE-SETUP.md).
 
-- Luồng chính đã đổi sang lồng tiếng YouTube với Hoài My bật sẵn. Kiểm tra WPF xác nhận một lần Bắt đầu yêu cầu nguồn thu cách ly và tự mở worker đọc; nút Tắt giọng không dừng nhận dạng; câu chốt trong lúc khởi động vẫn được giữ để đọc. Đây là kiểm tra bằng session và audio giả lập. [Bảng nghiệm thu YouTube thật](YOUTUBE-ACCEPTANCE.md) còn chờ Azure trên máy này.
+- Luồng chính đã đổi sang lồng tiếng YouTube với Hoài My bật sẵn. Kiểm tra WPF xác nhận một lần Bắt đầu yêu cầu nguồn thu cách ly và tự mở worker đọc; nút Tắt giọng không dừng nhận dạng; câu chốt trong lúc khởi động vẫn được giữ để đọc. Đây là kiểm tra bằng session và audio giả lập. [Bảng nghiệm thu YouTube thật](../YOUTUBE-ACCEPTANCE.md) còn chờ Azure trên máy này.
 
 - WPF ban đầu đã được người dùng mở và gửi ảnh ở mốc 1.
 - Bản có các chế độ mới build Release thành công, 0 warning, 0 error.
@@ -40,7 +40,7 @@ Ngày: 13/11/2026, Windows 11 x64, SDK 10.0.404, cấu hình Release.
 - Đã nâng NAudio lên 3.3.0; build Release và các kiểm tra chuyển đổi âm thanh tổng hợp vẫn đạt.
 - Kiểm tra Windows API thật: kích hoạt process loopback loại cây tiến trình thành công; không bắt đầu thu hoặc phát trong phép thử. Chưa xác nhận cách ly bằng âm thanh thật.
 - Hàng đợi và worker được thử FIFO, chống trùng, giới hạn 3 đoạn chờ, bỏ đoạn quá 8 giây, bỏ đoạn trễ trong lúc tổng hợp, hủy tổng hợp/phát, lựa chọn giọng và lỗi TTS. WPF được thử mặc định bật giọng Hoài My, không khởi tạo TTS khi chỉ bật tùy chọn ở trạng thái dừng, thiếu cấu hình TTS vẫn chạy mô phỏng, tắt đọc giữ phụ đề, Dừng/đóng hủy tiếng, lỗi cách ly không cho TTS chạy. Đây đều là TTS/playback/session giả lập.
-- Chờ người dùng: nghe cả Hoài My/Nam Minh; video và tiếng AI trên cùng đầu ra; tiếp tục dịch video khi AI đọc; tạm dừng video và xác nhận tiếng AI không tạo phụ đề; Dừng và đóng app phải ngắt tiếng thật. Xem [READBACK.md](READBACK.md) để làm từng bước.
+- Chờ người dùng: nghe cả Hoài My/Nam Minh; video và tiếng AI trên cùng đầu ra; tiếp tục dịch video khi AI đọc; tạm dừng video và xác nhận tiếng AI không tạo phụ đề; Dừng và đóng app phải ngắt tiếng thật. Xem [READBACK.md](../READBACK.md) để làm từng bước.
 
 Chưa mở WASAPI trong bộ kiểm tra tự động, chưa xác nhận thanh mức theo video. Chưa có khóa/vùng Azure trong môi trường của tiến trình triển khai; chưa xác nhận bản dịch từ dịch vụ, sai khóa/vùng từ dịch vụ, mất mạng hoặc độ trễ thật. Chưa đánh dấu các ca dưới đây đạt.
 

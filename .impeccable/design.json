@@ -7,7 +7,7 @@
       "kind": "windows-wpf",
       "units": "WPF device-independent pixels (1/96 in); px in DESIGN.md frontmatter means DIP",
       "tokenSource": "LiveCaptionVN/Theme.xaml",
-      "loader": "Theme.Resources in LiveCaptionVN/ThemeConverters.cs (high-contrast palette swap)",
+      "loader": "Theme.Resources in LiveCaptionVN/UI/ThemeConverters.cs (high-contrast palette swap)",
       "nativeControls": "Fluent ThemeMode Light on MainWindow and VideoWindow, Dark on CaptionOverlay",
       "fonts": {
         "caption": "Be Vietnam Pro (LiveCaptionVN/Fonts, SIL OFL), key CaptionFont",
