@@ -61,6 +61,9 @@ public static class TranslationCache
         }
     }
 
+    /// <summary>How many translations are kept.</summary>
+    public static int Count { get { lock (gate) { Load(); return entries!.Count; } } }
+
     public static void Clear()
     {
         lock (gate)

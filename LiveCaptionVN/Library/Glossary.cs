@@ -22,16 +22,27 @@ public static class Glossary
     /// <summary>Valid terms of a list, in order; a later line for the same English term wins.</summary>
     public static IReadOnlyList<(string English, string Vietnamese)> Parse(string text, out int invalid)
     {
+        var terms = Parse(text, out IReadOnlyList<int> lines);
+        invalid = lines.Count;
+        return terms;
+    }
+
+    /// <summary>As Parse, with the 1-based numbers of the lines that are not a term, to point the user at them.</summary>
+    public static IReadOnlyList<(string English, string Vietnamese)> Parse(string text, out IReadOnlyList<int> invalidLines)
+    {
         var terms = new List<(string, string)>();
         var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        invalid = 0;
+        var invalid = new List<int>();
+        invalidLines = invalid;
+        int number = 0;
         foreach (string raw in text.Replace("\r", "").Split('\n'))
         {
+            number++;
             string line = raw.Trim();
             if (line.Length == 0 || line.StartsWith('#')) continue;
             int split = line.IndexOf('=');
             string english = split < 0 ? "" : Collapse(line[..split]), vietnamese = split < 0 ? "" : Collapse(line[(split + 1)..]);
-            if (english.Length == 0 || vietnamese.Length == 0 || english.Length > 120 || vietnamese.Length > 200) { invalid++; continue; }
+            if (english.Length == 0 || vietnamese.Length == 0 || english.Length > 120 || vietnamese.Length > 200) { invalid.Add(number); continue; }
             if (seen.TryGetValue(english, out int index)) terms[index] = (english, vietnamese);
             else { seen[english] = terms.Count; terms.Add((english, vietnamese)); }
             if (terms.Count >= 2000) break;
@@ -74,7 +85,7 @@ public static class Glossary
             string text = "";
             try { if (length >= 0 && length < 1_000_000) text = File.ReadAllText(path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            var terms = Parse(text, out _);
+            var terms = Parse(text, out int _);
             string fingerprint = terms.Count == 0 ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 string.Join("\n", terms.Select(t => t.English.ToLowerInvariant() + "=" + t.Vietnamese)))))[..16];
             loaded = (path, stamp, length, terms, fingerprint);

@@ -54,6 +54,26 @@ public static class Notebook
         Changed?.Invoke();
     }
 
+    /// <summary>The entries whose original, Vietnamese or source contains the query; accents and case are
+    /// ignored, so "tu dien" finds "từ điển".</summary>
+    public static IEnumerable<NotebookEntry> Filter(IEnumerable<NotebookEntry> entries, string query)
+    {
+        query = (query ?? "").Trim();
+        if (query.Length == 0) return entries;
+        string wanted = Fold(query);
+        return entries.Where(entry => Fold(entry.English).Contains(wanted) || Fold(entry.Vietnamese).Contains(wanted) || Fold(entry.Source).Contains(wanted));
+    }
+
+    // Lower case without accents; đ has no accent to drop, so it becomes d by hand.
+    static string Fold(string text)
+    {
+        var plain = new StringBuilder(text.Length);
+        foreach (char c in text.Normalize(NormalizationForm.FormD))
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                plain.Append(c is 'đ' or 'Đ' ? 'd' : char.ToLowerInvariant(c));
+        return plain.ToString();
+    }
+
     /// <summary>Front (original) and back (Vietnamese, then the source) for Anki's "Import File".</summary>
     public static string ToAnki(IEnumerable<NotebookEntry> entries)
     {

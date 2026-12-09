@@ -57,7 +57,7 @@ public sealed class VideoWindow : Window
     private SavedDub? savedDub;
     private CancellationTokenSource? saving;
     private Task savingTask = Task.CompletedTask;
-    private Button? saveDubButton, transcribeButton;
+    private Button? saveDubButton, transcribeButton, deleteDubButton;
     private string? engineSavedKey; // Which saved dub the engine plays; null for a live backend.
     // The voice actually used (Tự động resolves it from the speaker's pitch). Read off the UI thread.
     private volatile string effectiveVoice = VieNeuReadbackAudio.DefaultVoice;
@@ -83,6 +83,7 @@ public sealed class VideoWindow : Window
     internal bool PrepareEnabled => prepareButton?.IsEnabled == true;
     internal string? SaveDubLabel => saveDubButton?.Visibility == Visibility.Visible ? saveDubButton.Content as string : null;
     internal bool TranscribeOffered => transcribeButton?.Visibility == Visibility.Visible;
+    internal bool DeleteDubOffered => deleteDubButton?.Visibility == Visibility.Visible;
     internal bool PlayingSavedDub => engine is not null && engineSavedKey is not null;
     internal int SourceCount => source.Count;
     internal bool PlayEnabled => playButton?.IsEnabled == true;
@@ -307,6 +308,8 @@ public sealed class VideoWindow : Window
         saveDubButton.ToolTip = "Dịch và tạo giọng cho cả video, lưu cạnh tệp video để lần sau xem ngay, không cần mạng hay nạp model. Bấm lần nữa để dừng.";
         transcribeButton = Action("Tạo phụ đề từ âm thanh", () => _ = TranscribeAsync());
         transcribeButton.ToolTip = "Video chưa có SRT: Whisper nghe cả video trên máy và lưu thành tệp SRT cùng tên.";
+        deleteDubButton = Action("Xóa bản đã lưu", () => _ = DeleteSavedDubAsync());
+        deleteDubButton.ToolTip = "Xóa giọng đọc đã lưu của video này để lấy lại dung lượng. Video và phụ đề không bị xóa.";
         player.Children.Add(transport);
         transportRow = transport;
         playerPanel.Child = player;
@@ -515,6 +518,8 @@ public sealed class VideoWindow : Window
             transcribeButton.Content = busy && savingKind == "asr" ? "Dừng tạo phụ đề" : "Tạo phụ đề từ âm thanh";
             transcribeButton.IsEnabled = busy ? savingKind == "asr" : !livePackMissing;
         }
+        if (deleteDubButton is not null)
+            deleteDubButton.Visibility = !browserMode && !busy && savedDub is not null ? Visibility.Visible : Visibility.Collapsed;
         SyncVoice();
     }
 
@@ -534,8 +539,15 @@ public sealed class VideoWindow : Window
             finally { lifecycle.Release(); }
             var cues = source; string video = videoPath;
             status.Text = "Đang lưu bản lồng tiếng: dịch và tạo giọng cho cả video…";
+            var eta = new Eta();
             var dub = await DubLibrary.SaveAsync(video, cues, backend, "piper", SourceLanguages.Selected,
-                new Progress<(int Done, int Total)>(p => { if (saving is not null && savingKind == "dub") { status.Text = $"Đang lưu bản lồng tiếng {p.Done}/{p.Total} câu • có thể xem tiếp trong lúc chờ"; progress.Visibility = Visibility.Visible; progress.Value = (double)p.Done / p.Total; } }),
+                new Progress<(int Done, int Total)>(p =>
+                {
+                    if (saving is null || savingKind != "dub") return;
+                    double fraction = (double)p.Done / p.Total;
+                    status.Text = $"Đang lưu bản lồng tiếng {p.Done}/{p.Total} câu{eta.Text(fraction)} • có thể xem tiếp trong lúc chờ";
+                    progress.Visibility = Visibility.Visible; progress.Value = fraction;
+                }),
                 token);
             if (video == videoPath) savedDub = dub;
             status.Text = $"Đã lưu bản lồng tiếng {dub.Cues.Count} câu cạnh video và phụ đề tiếng Việt {dub.Srt}. Lần sau mở video là xem được ngay, không cần mạng.";
@@ -552,8 +564,14 @@ public sealed class VideoWindow : Window
             string video = videoPath, srt = VideoTranscriber.SrtPathFor(video);
             string language = SourceLanguages.Selected;
             status.Text = $"Đang nghe cả video bằng Whisper trên máy ({SourceLanguages.SelectedPhrase})… việc này mất vài phút.";
+            var eta = new Eta();
             var cues = await VideoTranscriber.TranscribeAsync(video, LocalModels.Discover(), language,
-                new Progress<double>(p => { if (saving is not null && savingKind == "asr") { progress.Visibility = Visibility.Visible; progress.Value = p; status.Text = $"Đang tạo phụ đề từ âm thanh {p:P0}"; } }), token);
+                new Progress<double>(p =>
+                {
+                    if (saving is null || savingKind != "asr") return;
+                    progress.Visibility = Visibility.Visible; progress.Value = p;
+                    status.Text = $"Đang tạo phụ đề từ âm thanh {p:P0}{eta.Text(p)}";
+                }), token);
             // Written aside and moved into place whole: a stop or a failed write never leaves a half SRT,
             // and an SRT that appeared meanwhile is never replaced.
             string temp = srt + ".tmp";
@@ -568,6 +586,49 @@ public sealed class VideoWindow : Window
             LoadSrt(srt);
             status.Text = $"Đã tạo {cues.Count} câu phụ đề và lưu {Path.GetFileName(srt)} cạnh video. Bấm Bắt đầu để xem lồng tiếng.";
         });
+    }
+
+    // Removes this video's saved voices after asking; the video, its SRT and the Vietnamese SRT stay.
+    internal async Task DeleteSavedDubAsync(bool confirm = true)
+    {
+        if (saving is not null || videoPath is null || savedDub is null) return;
+        string video = videoPath;
+        if (confirm && MessageBox.Show(this,
+                $"Xóa bản lồng tiếng đã lưu của “{Path.GetFileName(video)}” ({savedDub.Cues.Count} câu)?\n\nVideo và các tệp phụ đề vẫn được giữ. Muốn có lại giọng đọc thì phải lưu lại từ đầu.",
+                "LiveCaptionVN", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        if (PlayingSavedDub) await StopAsync(); // Its voices are about to go.
+        try
+        {
+            DubLibrary.Delete(video);
+            if (video != videoPath) return;
+            savedDub = null;
+            status.Text = "Đã xóa bản lồng tiếng đã lưu. Video và phụ đề vẫn còn; bấm Chuẩn bị để lồng tiếng trực tiếp.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { status.Text = "Không xóa được bản lồng tiếng: " + ex.Message; }
+        ApplyMode();
+    }
+
+    /// <summary>Time left for a long job, from how fast this run has gone; nothing until it can tell.</summary>
+    internal sealed class Eta(Func<TimeSpan>? clock = null)
+    {
+        private readonly Func<TimeSpan> clock = clock ?? StartClock();
+        private TimeSpan startTime; private double startFraction = -1;
+        static Func<TimeSpan> StartClock() { var watch = Stopwatch.StartNew(); return () => watch.Elapsed; }
+        public string Text(double fraction)
+        {
+            // A resumed save starts part way: measure from the first report of this run.
+            if (startFraction < 0) { startFraction = fraction; startTime = clock(); return ""; }
+            return Remaining(clock() - startTime, startFraction, fraction);
+        }
+        internal static string Remaining(TimeSpan elapsed, double startFraction, double fraction)
+        {
+            double done = fraction - startFraction;
+            if (elapsed < TimeSpan.FromSeconds(5) || done < 0.02 || fraction >= 1) return "";
+            double seconds = elapsed.TotalSeconds * (1 - fraction) / done;
+            return seconds < 60 ? " • còn dưới 1 phút"
+                : seconds < 90 * 60 ? $" • còn khoảng {Math.Round(seconds / 60, MidpointRounding.AwayFromZero):0} phút"
+                : $" • còn khoảng {seconds / 3600:0.#} giờ";
+        }
     }
 
     private async Task RunSavingAsync(string kind, Func<CancellationToken, Task> work)

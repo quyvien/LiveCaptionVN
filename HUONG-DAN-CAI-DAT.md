@@ -123,12 +123,12 @@ Chế độ này có độ trễ vài giây vì app phải nghe xong câu mới 
 
 Video không có phụ đề: bấm **Tạo phụ đề từ âm thanh**. Whisper nghe cả video trên máy (mất vài phút) và lưu tệp `.srt` cùng tên cạnh video, lần sau app tự dùng.
 
-Lưu để xem lại không cần mạng: bấm **Lưu bản lồng tiếng**. App dịch và tạo giọng cho cả video, lưu vào thư mục `<tên video>.lcvn-dub` cạnh video, kèm phụ đề tiếng Việt `<tên video>.vi.srt` dùng được với mọi trình phát. Bạn vẫn xem tiếp được trong lúc app lưu; bấm **Dừng lưu** để dừng, lần sau bấm lại thì app làm tiếp từ câu đang dở. Lần sau mở video, app phát ngay bản đã lưu mà không cần nạp mô hình. Muốn chép video sang máy khác, chép cả thư mục `.lcvn-dub` đi kèm.
+Lưu để xem lại không cần mạng: bấm **Lưu bản lồng tiếng**. App dịch và tạo giọng cho cả video, lưu vào thư mục `<tên video>.lcvn-dub` cạnh video, kèm phụ đề tiếng Việt `<tên video>.vi.srt` dùng được với mọi trình phát. Bạn vẫn xem tiếp được trong lúc app lưu; bấm **Dừng lưu** để dừng, lần sau bấm lại thì app làm tiếp từ câu đang dở. Lần sau mở video, app phát ngay bản đã lưu mà không cần nạp mô hình. Muốn chép video sang máy khác, chép cả thư mục `.lcvn-dub` đi kèm. Trong lúc lưu, dòng trạng thái cho biết còn khoảng bao lâu. Muốn lấy lại dung lượng, bấm **Xóa bản đã lưu**: chỉ giọng đọc đã lưu bị xóa, video và các tệp phụ đề vẫn còn.
 
 ## 7a. Từ điển thuật ngữ, sổ tay và biên bản
 
-- **Từ điển thuật ngữ** (thanh bên trái): mỗi dòng một thuật ngữ, dạng `machine learning = học máy`. App vẫn dịch cả câu nhưng luôn dùng đúng chữ bạn chọn. Muốn giữ nguyên một tên riêng, viết nó ở cả hai bên (`Claude Code = Claude Code`). Áp dụng cho phụ đề tiếng Anh.
-- **Sổ tay**: nhấn đúp một câu trong **Lịch sử** (hoặc chuột phải → **Lưu vào sổ tay**, hoặc phím **S**) để lưu câu đó. Mở **Sổ tay** ở thanh bên trái để ôn: tích **Che bản dịch** để tự kiểm tra, bấm **Xuất cho Anki…** để tạo tệp nhập vào Anki (Tệp → Nhập).
+- **Từ điển thuật ngữ** (thanh bên trái): mỗi dòng một thuật ngữ, dạng `machine learning = học máy`. App vẫn dịch cả câu nhưng luôn dùng đúng chữ bạn chọn. Muốn giữ nguyên một tên riêng, viết nó ở cả hai bên (`Claude Code = Claude Code`). Áp dụng cho phụ đề tiếng Anh. Dòng viết sai (thiếu dấu `=` hoặc thiếu một bên) được chỉ rõ số dòng ngay dưới khung. Nút **Xóa bộ nhớ bản dịch** xóa các câu app đã nhớ, để video mở lại được dịch lại từ đầu.
+- **Sổ tay**: nhấn đúp một câu trong **Lịch sử** (hoặc chuột phải → **Lưu vào sổ tay**, hoặc phím **S**) để lưu câu đó. Mở **Sổ tay** ở thanh bên trái để ôn: gõ vào ô **Tìm** để lọc câu (gõ không dấu cũng được), tích **Che bản dịch** để tự kiểm tra rồi bấm vào một câu (hoặc phím cách) để lật xem nghĩa, bấm **Xuất cho Anki…** để tạo tệp nhập vào Anki (Tệp → Nhập).
 - **Lưu biên bản…** (cạnh tiêu đề Lịch sử): lưu cả phiên thành tệp văn bản, gồm giờ, câu gốc và bản dịch. Dùng được cho cuộc họp, buổi học hay video.
 
 ## 8. Phụ đề nổi trên video toàn màn hình
