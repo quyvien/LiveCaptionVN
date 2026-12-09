@@ -131,6 +131,27 @@ internal static class VideoChecks
         check(staged.Translated.Count == 40, "Audio preparation reuses look-ahead translations instead of translating again");
         await engine.DisposeAsync();
 
+        // A translator that takes several sentences per pass gets the look-ahead eight at a time.
+        var batched = new BatchedBackend();
+        engine = new VideoDubEngine(batched);
+        engine.Load(Enumerable.Range(0, 40).Select(i => new SubtitleCue($"b-{i}", i * 10, i * 10 + 4, $"Cue {i}")).ToArray());
+        await UntilTick(0, false, 1, () => engine.TranslatedCount == 40);
+        check(batched.Batches.Count == 5 && batched.Batches.All(size => size == VideoDubEngine.AheadBatch) && batched.Single == 0,
+            "Look-ahead translation sends eight sentences per model pass to a batch translator");
+        await engine.DisposeAsync();
+        // A failing pass falls back to one sentence at a time, so one bad sentence does not fail its neighbours.
+        batched = new BatchedBackend { FailBatch = true, FailId = "f-3" };
+        engine = new VideoDubEngine(batched);
+        engine.Load(Enumerable.Range(0, 8).Select(i => new SubtitleCue($"f-{i}", i * 10, i * 10 + 4, $"Cue {i}")).ToArray());
+        await UntilTick(0, false, 1, () => engine.TranslatedCount == 7);
+        // (The audio window asks for the bad sentence again to report it, so it may be tried more than once.)
+        check(batched.Single >= 8 && engine.TranslatedCount == 7 && batched.Batches.IsEmpty,
+            "A failed batch is retried sentence by sentence; only the bad one is left out");
+        await engine.DisposeAsync();
+        var sequential = new BrowserTrackPreparation((cue, _) => Task.FromResult("VI " + cue.English), new TempoAudio(), () => "voice");
+        check((await sequential.TranslateManyAsync([new("a", 0, 1, "One"), new("b", 1, 2, "Two")], CancellationToken.None)) is ["VI One", "VI Two"],
+            "A track translator without batches still answers a batch, one sentence at a time, in order");
+
         var tempoAudio = new TempoAudio();
         var trackBackend = new BrowserTrackPreparation((cue, _) => Task.FromResult(cue.English), tempoAudio, () => "voice");
         await trackBackend.PlayAsync(Wave(2.4), 2, CancellationToken.None);
@@ -274,6 +295,30 @@ internal static class VideoChecks
             if (SynthesisGate is { } gate) await gate.Task.WaitAsync(token);
             return new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese));
         }
+        public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
+        public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
+    }
+    private sealed class BatchedBackend : IStagedVideoPreparation, IBatchTranslation
+    {
+        public ConcurrentQueue<int> Batches { get; } = new();
+        public int Single;
+        public bool FailBatch;
+        public string? FailId;
+        public Task<IReadOnlyList<string>> TranslateManyAsync(IReadOnlyList<SubtitleCue> cues, CancellationToken token)
+        {
+            if (FailBatch) throw new UserMessageException("batch failed");
+            Batches.Enqueue(cues.Count);
+            return Task.FromResult<IReadOnlyList<string>>(cues.Select(cue => "VI " + cue.English).ToArray());
+        }
+        public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
+        {
+            Interlocked.Increment(ref Single);
+            return cue.Id == FailId ? throw new UserMessageException("bad sentence") : Task.FromResult("VI " + cue.English);
+        }
+        public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
+            => await PrepareAsync(cue, await TranslateAsync(cue, token), token);
+        public Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
+            => Task.FromResult(new PreparedCue(cue, vietnamese, Encoding.UTF8.GetBytes(vietnamese)));
         public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
         public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
     }

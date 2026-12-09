@@ -162,6 +162,80 @@ class Glossary(unittest.TestCase):
         self.assertEqual(result, "Run 3 card đồ họa jobs.")
 
 
+class NamesAndNumbers(unittest.TestCase):
+    """Cases that came out garbled on real OPUS-MT before: a plain translation thrown away for a pronoun
+    taken as a name or a number written another way, then the sentence translated in pieces."""
+    @staticmethod
+    def model(table, default=None):
+        seen = []
+        def translate(text):
+            seen.append(text)
+            return table.get(text, text if default is None else default)
+        return translate, seen
+
+    def test_pronoun_contractions_and_languages_are_not_names(self):
+        sentence = "Thanks for watching, and I'll see you. She studies Japanese."
+        translate, seen = self.model({sentence: "Cảm ơn đã xem, tôi sẽ gặp lại bạn. Cô ấy học tiếng Nhật."})
+        self.assertEqual(translate_subtitle(sentence, translate, preserve_numbers=True),
+                         "Cảm ơn đã xem, tôi sẽ gặp lại bạn. Cô ấy học tiếng Nhật.")
+        self.assertEqual(len(seen), 1)
+        # Found on real NLLB: "my fellow Americans" came out as "bạn tôi Americans".
+        from subtitle_translation import name_spans
+        self.assertEqual(list(name_spans("And so, my fellow Americans, ask not.")), [])
+
+    def test_a_number_written_another_way_is_kept(self):
+        sentence = "The meeting starts at 09:30 and costs about $1,200 or 12.5% more."
+        translate, seen = self.model({sentence: "Cuộc họp bắt đầu lúc 9 giờ 30, tốn khoảng 1.200 đô hoặc hơn 12,5%."})
+        self.assertEqual(translate_subtitle(sentence, translate, preserve_numbers=True),
+                         "Cuộc họp bắt đầu lúc 9 giờ 30, tốn khoảng 1.200 đô hoặc hơn 12,5%.")
+        self.assertEqual(len(seen), 1)
+
+    def test_a_dropped_number_is_not_accepted(self):
+        translate, seen = self.model({"Buy 3 apples.": "Mua táo.", "Buy (X1) apples.": "Mua (X1) quả táo."})
+        self.assertEqual(translate_subtitle("Buy 3 apples.", translate, preserve_numbers=True), "Mua 3 quả táo.")
+
+    def test_lost_names_ride_as_tokens(self):
+        sentence = "John Smith used Codex to review 25 changes."
+        translate, seen = self.model({sentence: "Anh John đã dùng từ Smith để xem 25 thay đổi.",
+                                      "Xa used Xb to review 25 changes.": "Xa đã dùng Xb để xem 25 thay đổi."})
+        self.assertEqual(translate_subtitle(sentence, translate, preserve_numbers=True), "John Smith đã dùng Codex để xem 25 thay đổi.")
+        self.assertEqual(seen, [sentence, "Xa used Xb to review 25 changes."])
+
+    def test_never_translated_in_pieces_without_a_glossary_term(self):
+        # Every mask fails: the plain translation stands, even without the name, rather than fragments.
+        sentence = "She moved to Tokyo in 2019."
+        translate, seen = self.model({sentence: "Cô ấy chuyển đến năm 2019."}, default="hỏng")
+        self.assertEqual(translate_subtitle(sentence, translate, preserve_numbers=True), "Cô ấy chuyển đến năm 2019.")
+        self.assertFalse(any(text in ("She moved to", "in") for text in seen))
+
+    def test_lower_case_pronoun_from_auto_captions(self):
+        self.assertEqual(translate_subtitle("what i love is how i'm free and i've won", echo), "What I love is how I'm free and I've won")
+        self.assertEqual(translate_subtitle("the letter i in iPhone, i.e. this", echo), "The letter I in iPhone, i.e. this")
+
+
+class Batching(unittest.TestCase):
+    def test_many_sentences_match_one_at_a_time(self):
+        table = {"Hello there.": "Xin chào.", "John Smith used Codex.": "Anh John dùng nó.",
+                 "Xa used Xb.": "Xa đã dùng Xb.", "We train a Xa.": "Chúng tôi huấn luyện một Xa."}
+        translate = lambda text: table.get(text, text.upper())
+        sources = ["hello there", "John Smith used Codex.", "We train a GPU model.", "hello there", "Run 3 jobs."]
+        options = {"preserve_numbers": True, "glossary": [("GPU model", "mô hình GPU")]}
+        calls = []
+        def batch(texts):
+            calls.append(list(texts))
+            return [translate(text) for text in texts]
+        from subtitle_translation import translate_many
+        self.assertEqual(translate_many(sources, batch, **options), [translate_subtitle(s, translate, **options) for s in sources])
+        # Round one: every first try, each text once; round two: the name tokens.
+        self.assertEqual(calls[0], ["Hello there.", "John Smith used Codex.", "We train a Xa.", "Run 3 jobs."])
+        self.assertEqual(calls[1:], [["Xa used Xb."]])
+
+    def test_a_short_answer_is_an_error(self):
+        from subtitle_translation import translate_many
+        with self.assertRaises(ValueError):
+            translate_many(["One.", "Two."], lambda texts: texts[:1])
+
+
 class SpeakerMarkers(unittest.TestCase):
     def test_turn_markers_are_not_read(self):
         self.assertEqual(translate_subtitle(">> Hello there.", echo), "Hello there.")

@@ -759,9 +759,11 @@ public sealed class VideoWindow : Window
             }
             else if (trackMode && browserBackend is { } youtube)
             {
-                status.Text = "Đang dịch trước phụ đề YouTube bằng OPUS-MT • VieNeu-TTS trên máy…";
-                // Sentences translated before (this video or another) come back from the cache at once.
-                backend = new BrowserTrackPreparation(TranslationCache.Wrap("opus", youtube.Translate), youtube.Audio, () => effectiveVoice, VoiceFor);
+                status.Text = $"Đang dịch trước phụ đề YouTube bằng {Translator} • VieNeu-TTS trên máy…";
+                // The real backend keeps its own cache (sentences translated before come back at once) and
+                // translates the look-ahead eight sentences per model pass.
+                backend = new BrowserTrackPreparation(youtube.Translate, youtube.Audio, () => effectiveVoice, VoiceFor,
+                    youtubeLocal is { } local ? local.TranslateManyAsync : null);
             }
             else if (trackMode) { status.Text = "Backend YouTube chưa sẵn sàng. Bấm Dịch video này trong tiện ích."; return; }
             else
@@ -898,7 +900,7 @@ public sealed class VideoWindow : Window
             LoadSource([]);
             status.Text = "";
             if (browserDub is null) PrepareBrowser();
-            else status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
+            else status.Text = TranslatorStatus;
             if (youtubeLocal is { } backend) _ = WarmBrowserAsync(backend);
             ApplyMode();
             return;
@@ -994,7 +996,7 @@ public sealed class VideoWindow : Window
         {
             var (translate, audio) = createBrowserBackend();
             browserBackend = (translate, audio);
-            status.Text = "OPUS-MT • VieNeu-TTS v3 Turbo trên máy";
+            status.Text = TranslatorStatus;
             browserDub = new BrowserDub(translate, audio,
                 update =>
                 {
@@ -1023,6 +1025,12 @@ public sealed class VideoWindow : Window
         english.Text = ""; vietnamese.Text = "";
         overlay?.Update("", "");
     }
+    private string Translator => youtubeLocal?.EnglishTranslator ?? "bộ dịch trên máy";
+    internal string TranslatorName => Translator;
+    // Without the live pack, English goes to OPUS-MT: say once how to get the better translator.
+    private string TranslatorStatus => youtubeLocal is { UsesNllbForEnglish: false }
+        ? "OPUS-MT • VieNeu-TTS v3 Turbo trên máy • cài gói Nghe trực tiếp để dịch bằng NLLB-200, chính xác hơn nhiều"
+        : $"{Translator} • VieNeu-TTS v3 Turbo trên máy";
     private async Task WarmBrowserAsync(YouTubeLocalBackend backend)
     {
         try { await backend.WarmUpAsync(read.IsChecked == true); }

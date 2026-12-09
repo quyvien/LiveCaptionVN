@@ -1,45 +1,118 @@
 namespace LiveCaptionVN;
 
-internal sealed class YouTubeLocalBackend(LocalModels models) : ITempoReadbackAudio, IAsyncDisposable
+internal sealed class YouTubeLocalBackend : ITempoReadbackAudio, IBatchTranslation, IAsyncDisposable
 {
-    private readonly LocalWorker translation = new(models, "translate");
-    private readonly VieNeuReadbackAudio speech = new(models);
+    // One worker pass; a caption track is translated ahead in batches of this size.
+    internal const int BatchSize = 8;
+    private readonly LocalModels models;
+    private readonly VieNeuReadbackAudio speech;
     private readonly CancellationTokenSource lifetime = new();
-    private Task? translationReady;
-    // OPUS-MT only knows English; captions in other languages go to NLLB-200 from the live pack, started on first use.
-    private LocalWorker? multilingual;
-    private Task? multilingualReady;
+    // NLLB-200 (from the live pack) translates YouTube's English far better than OPUS-MT: measured on 32
+    // YouTube-style sentences it got nearly all right where OPUS-MT garbled about half ("garlic" -> "nấm").
+    // OPUS-MT stays for a computer with only the YouTube pack; other languages always need NLLB.
+    private readonly bool nllbForEnglish;
+    private readonly object start = new();
+    private LocalWorker? opus, nllb;
+    private Task? opusReady, nllbReady;
+
+    public YouTubeLocalBackend(LocalModels models)
+    {
+        this.models = models;
+        speech = new VieNeuReadbackAudio(models);
+        nllbForEnglish = models.HasLivePack;
+    }
+
+    /// <summary>What translates English captions, for the status line.</summary>
+    public string EnglishTranslator => nllbForEnglish ? "NLLB-200" : "OPUS-MT";
+    public bool UsesNllbForEnglish => nllbForEnglish;
 
     public async Task WarmUpAsync(bool reading)
     {
-        translationReady ??= translation.StartAsync(lifetime.Token);
-        await Task.WhenAll(translationReady, reading ? speech.WarmUpAsync() : Task.CompletedTask).ConfigureAwait(false);
+        var ready = EnglishWorker(out _);
+        await Task.WhenAll(ready, reading ? speech.WarmUpAsync() : Task.CompletedTask).ConfigureAwait(false);
     }
 
     public async Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token)
     {
-        var source = SourceLanguages.Resolve(cue.Language, cue.English);
-        if (!source.IsEnglish) return await TranslateOtherAsync(cue, source, token).ConfigureAwait(false);
-        translationReady ??= translation.StartAsync(lifetime.Token);
-        await translationReady.WaitAsync(token).ConfigureAwait(false);
-        using var response = await translation.RequestAsync("translate", cue.English, token).ConfigureAwait(false);
-        return response.RootElement.GetProperty("text").GetString() is { Length: > 0 } text
-            ? text : throw new UserMessageException("OPUS-MT trả về bản dịch trống.");
+        string engine = Engine(cue);
+        string key = TranslationCache.Key(engine, cue);
+        if (TranslationCache.TryGet(key, out var known)) { Diagnostics.Mark("translation_cache_hit", cue.Id); return known; }
+        var (worker, source) = await WorkerAsync(cue, token).ConfigureAwait(false);
+        using var response = await worker.RequestAsync("translate", cue.English, token, source: source).ConfigureAwait(false);
+        string text = response.RootElement.GetProperty("text").GetString() is { Length: > 0 } value
+            ? value : throw new UserMessageException($"{Name(engine)} trả về bản dịch trống.");
+        TranslationCache.Put(key, text);
+        return text;
     }
 
-    private async Task<string> TranslateOtherAsync(SubtitleCue cue, SourceLanguage source, CancellationToken token)
+    /// <summary>Known sentences come from the cache; the rest go to the model in passes of up to
+    /// <see cref="BatchSize"/>, one pass per translator and source language.</summary>
+    public async Task<IReadOnlyList<string>> TranslateManyAsync(IReadOnlyList<SubtitleCue> cues, CancellationToken token)
     {
-        if (multilingual is null)
+        var results = new string[cues.Count];
+        var missing = new List<(int Index, string Key, string Engine, string? Source)>();
+        for (int i = 0; i < cues.Count; i++)
+        {
+            string engine = Engine(cues[i]), key = TranslationCache.Key(engine, cues[i]);
+            if (TranslationCache.TryGet(key, out var known)) { results[i] = known; Diagnostics.Mark("translation_cache_hit", cues[i].Id); }
+            else missing.Add((i, key, engine, Source(cues[i])));
+        }
+        foreach (var group in missing.GroupBy(item => (item.Engine, item.Source)))
+            foreach (var chunk in group.Chunk(BatchSize))
+            {
+                var (worker, source) = await WorkerAsync(cues[chunk[0].Index], token).ConfigureAwait(false);
+                var texts = await worker.TranslateBatchAsync(chunk.Select(item => cues[item.Index].English).ToArray(), token, source).ConfigureAwait(false);
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    results[chunk[i].Index] = texts[i];
+                    TranslationCache.Put(chunk[i].Key, texts[i]);
+                }
+            }
+        return results;
+    }
+
+    // The cache keeps each translator's sentences apart: switching to NLLB does not replay OPUS-MT's.
+    private string Engine(SubtitleCue cue) => SourceLanguages.Resolve(cue.Language, cue.English).IsEnglish && !nllbForEnglish ? "opus" : "nllb";
+    private static string Name(string engine) => engine == "opus" ? "OPUS-MT" : "NLLB-200";
+    // NLLB's code for the caption's language; null for OPUS-MT, which only reads English.
+    private string? Source(SubtitleCue cue)
+    {
+        var language = SourceLanguages.Resolve(cue.Language, cue.English);
+        return language.IsEnglish && !nllbForEnglish ? null : language.Nllb;
+    }
+
+    private async Task<(LocalWorker Worker, string? Source)> WorkerAsync(SubtitleCue cue, CancellationToken token)
+    {
+        var language = SourceLanguages.Resolve(cue.Language, cue.English);
+        LocalWorker worker;
+        Task ready;
+        if (language.IsEnglish) ready = EnglishWorker(out worker);
+        else
         {
             if (!models.HasLivePack)
-                throw new UserMessageException($"Dịch phụ đề {source.Phrase} trên máy cần mô hình NLLB-200 của gói Nghe trực tiếp. Mở trang Nghe trực tiếp và bấm “Tải và cài đặt”.");
-            multilingual = new LocalWorker(models, LocalWorkerMode.LiveTranslation);
-            multilingualReady = multilingual.StartAsync(lifetime.Token);
+                throw new UserMessageException($"Dịch phụ đề {language.Phrase} trên máy cần mô hình NLLB-200 của gói Nghe trực tiếp. Mở trang Nghe trực tiếp và bấm “Tải và cài đặt”.");
+            ready = Nllb(out worker);
         }
-        await multilingualReady!.WaitAsync(token).ConfigureAwait(false);
-        using var response = await multilingual.RequestAsync("translate", cue.English, token, source: source.Nllb).ConfigureAwait(false);
-        return response.RootElement.GetProperty("text").GetString() is { Length: > 0 } text
-            ? text : throw new UserMessageException("NLLB-200 trả về bản dịch trống.");
+        await ready.WaitAsync(token).ConfigureAwait(false);
+        return (worker, Source(cue));
+    }
+
+    private Task EnglishWorker(out LocalWorker worker) => nllbForEnglish ? Nllb(out worker) : Opus(out worker);
+    private Task Opus(out LocalWorker worker)
+    {
+        lock (start) // The look-ahead and the window may ask at once: one worker each.
+        {
+            worker = opus ??= new LocalWorker(models, "translate");
+            return opusReady ??= worker.StartAsync(lifetime.Token);
+        }
+    }
+    private Task Nllb(out LocalWorker worker)
+    {
+        lock (start)
+        {
+            worker = nllb ??= new LocalWorker(models, LocalWorkerMode.LiveTranslation);
+            return nllbReady ??= worker.StartAsync(lifetime.Token);
+        }
     }
 
     public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)
@@ -48,16 +121,16 @@ internal sealed class YouTubeLocalBackend(LocalModels models) : ITempoReadbackAu
     public Task PlayAsync(byte[] audio, CancellationToken token) => speech.PlayAsync(audio, token);
     public Task PlayAsync(byte[] audio, double tempo, CancellationToken token) => speech.PlayAsync(audio, tempo, token);
 
-    public void Abort() { lifetime.Cancel(); translation.Abort(); multilingual?.Abort(); speech.Abort(); }
+    public void Abort() { lifetime.Cancel(); opus?.Abort(); nllb?.Abort(); speech.Abort(); }
 
     public async ValueTask DisposeAsync()
     {
         Abort();
-        foreach (var ready in new[] { translationReady, multilingualReady })
+        foreach (var ready in new[] { opusReady, nllbReady })
             if (ready is not null)
                 try { await ready.ConfigureAwait(false); } catch { /* Startup errors are reported to the caller. */ }
-        await translation.DisposeAsync();
-        if (multilingual is not null) await multilingual.DisposeAsync();
+        if (opus is not null) await opus.DisposeAsync();
+        if (nllb is not null) await nllb.DisposeAsync();
         await speech.DisposeAsync();
         lifetime.Dispose();
     }

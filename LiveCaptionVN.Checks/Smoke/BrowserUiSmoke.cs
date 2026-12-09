@@ -74,7 +74,7 @@ internal static class BrowserUiSmoke
                             () => Sample("active", 1, false, cue));
                         var row = window.CaptionHistory.Single(x => x.English == cue.Text);
                         if (!new[] { "John Smith", "Codex", "Claude", "25" }.All(row.Vietnamese.Contains))
-                            throw new Exception("Missing name or number in OPUS-MT output.");
+                            throw new Exception("Missing name or number in the local translation.");
                         cue = cue with { Id = 4, Text = "Claude Code, Gemini CLI," };
                         await Until(() => window.CaptionHistory.Any(x => x.English == cue.Text && x.Reading == "Đã đọc"),
                             () => Sample("active", 1, false, cue));
@@ -82,7 +82,7 @@ internal static class BrowserUiSmoke
                         if (!new[] { "Claude Code", "Gemini CLI" }.All(name =>
                             System.Text.RegularExpressions.Regex.Matches(names, name).Count == 1))
                             throw new Exception("The terminology sample should contain each name once.");
-                        Console.WriteLine("PASS YouTube WPF loopback: OPUS-MT real translation and VieNeu-TTS real playback completed.");
+                        Console.WriteLine("PASS YouTube WPF loopback: real local translation (" + window.TranslatorName + ") and VieNeu-TTS real playback completed.");
                         Console.WriteLine(row.Vietnamese);
                         Console.WriteLine(names);
                         return;

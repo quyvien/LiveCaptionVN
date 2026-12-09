@@ -93,7 +93,7 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             // Translation and speech run in separate workers: translate nearest-first to the end of
             // the source in short batches, in parallel with audio preparation for the window.
             var ahead = cues.Where(x => x.End > position && !translations.ContainsKey(x.Id) && !translationErrors.ContainsKey(x.Id))
-                .Take(4).ToArray();
+                .Take(staged is IBatchTranslation ? AheadBatch : 4).ToArray();
             if (ahead.Length > 0) translateTask = TranslateAheadAsync(staged, ahead, epoch.Token);
         }
         if (prepareTask.IsCompleted && (redo.Count > 0
@@ -175,8 +175,30 @@ public sealed class VideoDubEngine(IVideoPreparation backend) : IAsyncDisposable
             catch (Exception ex) { if (!token.IsCancellationRequested) preparationErrors[cue.Id] = ex is UserMessageException ? ex.Message : "Kiểm tra model/runtime trên máy"; }
         }
     }
+    // Sentences per look-ahead pass when the translator takes several at once: one model pass for eight
+    // costs about what two single sentences do.
+    internal const int AheadBatch = 8;
     private async Task TranslateAheadAsync(IStagedVideoPreparation staged, SubtitleCue[] batch, CancellationToken token)
     {
+        if (staged is IBatchTranslation many && batch.Length > 1)
+        {
+            try
+            {
+                var texts = await many.TranslateManyAsync(batch, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+                if (texts.Count == batch.Length)
+                {
+                    for (int i = 0; i < batch.Length; i++)
+                    {
+                        translations[batch[i].Id] = texts[i];
+                        Diagnostics.Mark("video_translated_ahead", batch[i].Id);
+                    }
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch { /* One bad sentence must not fail its neighbours: go one by one below. */ }
+        }
         foreach (var cue in batch)
         {
             if (token.IsCancellationRequested) return;

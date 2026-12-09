@@ -23,7 +23,7 @@ Fully on-device (Whisper.net, NLLB-200, Piper, OPUS-MT, VieNeu-TTS); no account,
 ## Operating Context
 
 Two equal main modes (user decision):
-- **YouTube via the Chrome/Edge extension:** pair with a 48-character code, the extension mutes the tab and relays position plus the caption track; OPUS-MT + VieNeu (voices Xuân Vĩnh, Quỳnh Anh).
+- **YouTube via the Chrome/Edge extension:** pair with a 48-character code, the extension mutes the tab and relays position plus the caption track; NLLB-200 when the live pack is installed, otherwise OPUS-MT, + VieNeu (voices Xuân Vĩnh, Quỳnh Anh).
 - **Live interpretation of any system audio:** WASAPI loopback → Whisper → NLLB → Piper, for any source without captions.
 
 Secondary: local video file + English SRT in the built-in player; simulation and system-audio check modes for testing. Optional Azure backend is hidden from the normal UI (`--azure`).

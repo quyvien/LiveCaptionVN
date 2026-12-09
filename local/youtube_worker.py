@@ -25,27 +25,40 @@ def reply(payload):
 def load_translation():
     import torch
     from transformers import MarianMTModel, MarianTokenizer
-    from subtitle_translation import rewrite_outside_terms, translate_subtitle
+    from subtitle_translation import rewrite_outside_terms, translate_many
 
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     path = root / "models" / "opus-mt-en-vi"
     tokenizer = MarianTokenizer.from_pretrained(path, local_files_only=True)
     model = MarianMTModel.from_pretrained(path, local_files_only=True).eval()
+    # Dynamic int8 was measured and rejected: faster, but it garbled sentences fp32 got right.
 
-    def translate(text):
-        inputs = tokenizer(text, return_tensors="pt", max_length=384, truncation=True)
+    def translate_batch(texts):
+        # Several sentences in one pass: padding is masked, so each comes out as it would alone.
+        inputs = tokenizer(texts, return_tensors="pt", max_length=384, truncation=True, padding=True)
         budget = min(384, max(24, inputs.input_ids.shape[1] * 3 + 12))
         with torch.inference_mode():
             result = model.generate(**inputs, max_new_tokens=budget, num_beams=2, no_repeat_ngram_size=4)
-        return tokenizer.batch_decode(result, skip_special_tokens=True)[0]
+        return tokenizer.batch_decode(result, skip_special_tokens=True)
 
-    def run(text, glossary):
-        # Keep technical phrases together so an isolated acronym does not change their meaning.
-        # A glossary entry for the phrase wins over this rewrite.
-        text = rewrite_outside_terms(text, [(re.compile(r"\bAPI latency\b", re.I), "API response delay")], glossary)
-        return {"text": translate_subtitle(text, translate, preserve_numbers=True, glossary=glossary)}
+    # Keep technical phrases together so an isolated acronym does not change their meaning.
+    # A glossary entry for the phrase wins over this rewrite.
+    rewrites = [(re.compile(r"\bAPI latency\b", re.I), "API response delay")]
 
-    return lambda request: run(request["text"].strip(), request.get("glossary") or ())
+    def run(texts, glossary):
+        texts = [rewrite_outside_terms(text.strip(), rewrites, glossary) for text in texts]
+        return translate_many(texts, translate_batch, preserve_numbers=True, glossary=glossary)
+
+    def handle(request):
+        glossary = request.get("glossary") or ()
+        if request["op"] == "translate_batch":
+            texts = request["texts"]
+            if not isinstance(texts, list) or not 0 < len(texts) <= 32 or not all(isinstance(t, str) for t in texts):
+                raise ValueError("A batch is 1 to 32 texts.")
+            return {"texts": run(texts, glossary)}
+        return {"text": run([request["text"]], glossary)[0]}
+
+    return handle
 
 
 def load_voice():
@@ -87,7 +100,7 @@ with contextlib.redirect_stdout(sys.stderr):
     for line in sys.stdin:
         try:
             request = json.loads(line)
-            if request["op"] != operation:
+            if request["op"] not in (operation, operation + "_batch"):
                 raise ValueError("Wrong worker operation.")
             reply(run(request))
         except Exception:

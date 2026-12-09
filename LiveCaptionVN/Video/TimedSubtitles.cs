@@ -112,12 +112,27 @@ public interface IStagedVideoPreparation : IVideoPreparation
     Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token);
 }
 
-// YouTube full-track mode: OPUS-MT text ahead of time, VieNeu audio for the near window.
+/// <summary>Translates several sentences in one model pass, results in order: the look-ahead uses it.</summary>
+public interface IBatchTranslation
+{
+    Task<IReadOnlyList<string>> TranslateManyAsync(IReadOnlyList<SubtitleCue> cues, CancellationToken token);
+}
+
+// YouTube full-track mode: text translated ahead of time (in batches when the translator offers them),
+// VieNeu audio for the near window.
 internal sealed class BrowserTrackPreparation(Func<SubtitleCue, CancellationToken, Task<string>> translate,
-    IReadbackAudio audio, Func<string> voice, Func<SubtitleCue, string>? cueVoice = null) : IStagedVideoPreparation
+    IReadbackAudio audio, Func<string> voice, Func<SubtitleCue, string>? cueVoice = null,
+    Func<IReadOnlyList<SubtitleCue>, CancellationToken, Task<IReadOnlyList<string>>>? translateMany = null) : IStagedVideoPreparation, IBatchTranslation
 {
     internal const double MaxTempo = 1.35;
     public Task<string> TranslateAsync(SubtitleCue cue, CancellationToken token) => translate(cue, token);
+    public async Task<IReadOnlyList<string>> TranslateManyAsync(IReadOnlyList<SubtitleCue> cues, CancellationToken token)
+    {
+        if (translateMany is not null) return await translateMany(cues, token).ConfigureAwait(false);
+        var results = new List<string>(cues.Count);
+        foreach (var cue in cues) results.Add(await translate(cue, token).ConfigureAwait(false));
+        return results;
+    }
     public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, CancellationToken token)
         => await PrepareAsync(cue, await TranslateAsync(cue, token).ConfigureAwait(false), token).ConfigureAwait(false);
     public async Task<PreparedCue> PrepareAsync(SubtitleCue cue, string vietnamese, CancellationToken token)
