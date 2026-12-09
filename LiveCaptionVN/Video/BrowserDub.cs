@@ -143,7 +143,7 @@ internal sealed class BrowserDub(
                 catch (Exception ex)
                 {
                     if (!token.IsCancellationRequested)
-                        error(ex is UserMessageException ? ex.Message : "OPUS-MT trả về dữ liệu không hợp lệ.");
+                        error(ex is UserMessageException ? ex.Message : "Bộ dịch trên máy trả về dữ liệu không hợp lệ.");
                 }
             }
         }

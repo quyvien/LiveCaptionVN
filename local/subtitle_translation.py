@@ -18,6 +18,10 @@ COMMON_WORDS = set("""
     Today Tomorrow Yesterday Last Welcome Hello Hey Hi Thanks Thank Please
     English Vietnamese Monday Tuesday Wednesday Thursday Friday Saturday Sunday
     January February March April May June July August September October November December
+    I'm I'll I've I'd I’m I’ll I’ve I’d Okay OK Yeah Oh Well Also Just Maybe Actually Really
+    Japanese Chinese Korean French German Spanish Russian Thai Portuguese Italian Dutch Arabic Hindi
+    American British European Asian African Canadian Australian Mexican Indian Christmas
+    Americans Europeans Asians Africans Canadians Australians Mexicans Indians Brits
 """.split())
 FILLER = re.compile(r"^(?:(?:well|um|uh|you know|basically)[,;]\s+)+", re.I)
 SO_FILLER = re.compile(r"^so,\s+(?=(?:well|um|uh|you know|basically)[,;])", re.I)
@@ -116,8 +120,14 @@ def _speakable(text):
     return any(character.isalnum() for character in text)
 
 
+# Auto captions write the pronoun in lower case ("what i love", "i'm"); the models read a lone "i" as a
+# letter and garble the sentence ("Anh yêu những gì em yêu").
+LOWER_I = re.compile(r"(?<![\w'’.])i(?=(?:['’](?:m|ll|ve|d))?(?![\w'’]))(?!\.\w)")  # not "i.e."
+
+
 def tidy_source(text):
     cleaned = " ".join(HESITATION.sub("", SOUND_TAG.sub(" ", _unwrap_labels(text))).split())
+    cleaned = LOWER_I.sub("I", cleaned)
     cleaned = re.sub(r"\s+([.,!?;:])", r"\1", cleaned)
     # Phrases said twice and words said three times are stutters; a doubled common word is too.
     # Other doubles ("had had", "bye bye") are ordinary English.
@@ -192,11 +202,28 @@ def _with_term_tokens(text, items, others, translate):
     pieces.append(text[cursor:])
     masked = "".join(pieces)
     result = translate(masked[:1].upper() + masked[1:])
-    if sorted(TERM_TOKEN.findall(result)) != sorted(tokens):
-        return None
-    if not all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= others.count(name) for name in set(others)):
+    if sorted(TERM_TOKEN.findall(result)) != sorted(tokens) or not _keeps_numbers(result, others):
         return None
     return TERM_TOKEN.sub(lambda match: tokens[match.group()], result)
+
+
+def _digit_groups(text):
+    return [group.lstrip("0") or "0" for group in re.findall(r"\d+", text)]
+
+
+def _keeps_numbers(result, numbers):
+    """Every number's digits are in the result, however written: "09:30" as "9 giờ 30", "$1,200" as
+    "1.200 đô", "12.5%" as "12,5%"."""
+    found = _digit_groups(result)
+    for group in (group for number in numbers for group in _digit_groups(number)):
+        if group not in found:
+            return False
+        found.remove(group)
+    return True
+
+
+def _keeps_names(result, names):
+    return all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= names.count(name) for name in set(names))
 
 
 def rewrite_outside_terms(text, rewrites, glossary=()):
@@ -228,27 +255,30 @@ def _translate_subtitle(source, translate, preserve_numbers=False, glossary=()):
     # A glossary term takes the place of any name or number span it overlaps.
     spans = sorted([(start, end) for start, end in spans if all(end <= s or start >= e for s, e, *_ in terms)]
                    + [(start, end) for start, end, *_ in terms])
+    capitalized = text[:1].upper() + text[1:]
     if not spans or MARKER.search(text):
-        return translate(text[:1].upper() + text[1:])
+        return translate(capitalized)
     names = [text[start:end] for start, end in spans]
     glossed = {(start, end): vietnamese for start, end, vietnamese, _ in terms}
     # What each marker becomes: a glossary term's Vietnamese, otherwise the name as written.
     values = [glossed.get(span, name) for span, name in zip(spans, names)]
+    kept_names = [name for span, name in zip(spans, names) if span not in numbers and span not in glossed]
+    kept_numbers = [name for span, name in zip(spans, names) if span in numbers]
     def keeps_names(result):
         # A plain translation cannot honour a glossary term, so it only counts when there is none.
-        return not terms and all(len(re.findall(rf"(?<!\w){re.escape(name)}(?!\w)", result)) >= names.count(name)
-                                 for name in set(names))
+        return not terms and _keeps_names(result, kept_names) and _keeps_numbers(result, kept_numbers)
 
     plain = None
     if preserve_numbers and not terms:
-        # Marian often copies names and digits directly. Markers disturb its word order.
-        plain = translate(text)
+        # The models often copy names and digits directly. Masks disturb their word order.
+        plain = translate(capitalized)
         if keeps_names(plain):
             return plain
-    if terms:
-        # Names ride as tokens too (the model garbles a name beside a token); numbers it copies as they are.
+    if terms or kept_names:
+        # Names (and glossary terms) ride as name-like tokens, which keep the sentence's sense better than
+        # "(X1)" markers; numbers the model copies as they are.
         items = [(start, end, glossed.get((start, end), name)) for (start, end), name in zip(spans, names) if (start, end) not in numbers]
-        tokened = _with_term_tokens(text, items, [name for span, name in zip(spans, names) if span in numbers], translate)
+        tokened = _with_term_tokens(text, items, kept_numbers, translate)
         if tokened is not None:
             return _opening_capital(tokened, terms)
     parts = []
@@ -267,12 +297,11 @@ def _translate_subtitle(source, translate, preserve_numbers=False, glossary=()):
             result = re.sub(r"^(\(X1\) nói) (\(X2\))", r"\1 với \2", result, flags=re.I)
         return _opening_capital(MARKER.sub(lambda match: values[int(match.group(1)) - 1], result), terms)
 
-    # If the model changes a marker, prefer the unmasked translation when it keeps
-    # all names. Otherwise translate the surrounding text and copy names verbatim.
+    # The model changed a marker. Without a glossary term, the plain translation is the answer even if it
+    # lost a name: translated in pieces ("she moved to", "in") a sentence comes out as noise.
     if not terms:
-        result = plain if plain is not None else translate(text)
-        if keeps_names(result):
-            return result
+        return plain if plain is not None else translate(capitalized)
+    # A glossary term must come out as chosen: translate the text around it and put the terms in.
     for index in range(0, len(parts), 2):
         fragment = parts[index]
         if any(character.isalpha() for character in fragment):
@@ -282,6 +311,42 @@ def _translate_subtitle(source, translate, preserve_numbers=False, glossary=()):
         if index + 1 < len(parts):
             parts[index + 1] = values[index // 2]
     return _opening_capital("".join(parts), terms)
+
+
+class _Pending(Exception):
+    def __init__(self, text):
+        super().__init__(text)
+        self.text = text
+
+
+def translate_many(sources, translate_batch, **options):
+    """translate_subtitle for several sentences, with the model run on many texts at once: one call to
+    translate_batch(list of texts) -> list of results per round. Each round takes every sentence one model
+    call further (most need one; a name or term may need a second or third), so a batch of eight costs
+    about the time of two single sentences instead of eight."""
+    known = {}
+    results = [None] * len(sources)
+    waiting = list(range(len(sources)))
+    while waiting:
+        wanted, still = [], []
+        for index in waiting:
+            def translate(text):
+                if text in known:
+                    return known[text]
+                raise _Pending(text)
+            try:
+                results[index] = translate_subtitle(sources[index], translate, **options)
+            except _Pending as pending:
+                wanted.append(pending.text)
+                still.append(index)
+        if wanted:
+            unique = list(dict.fromkeys(wanted))
+            outputs = translate_batch(unique)
+            if len(outputs) != len(unique):
+                raise ValueError("The model returned a different number of translations.")
+            known.update(zip(unique, outputs))
+        waiting = still
+    return results
 
 
 def _opening_capital(text, terms):

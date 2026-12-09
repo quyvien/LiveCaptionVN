@@ -76,16 +76,29 @@ public sealed class LocalWorker : IAsyncDisposable
             throw new UserMessageException($"Không nạp được {modelName}. Mở trang {(youtubeRuntime ? "YouTube & web" : "Nghe trực tiếp (hoặc Video & SRT)")} và bấm “Tải và cài đặt” hoặc “Thử lại”.");
     }
     /// <summary>source: the NLLB code of the text's language for "translate" (English when null).</summary>
-    public async Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null, string? source = null)
+    public Task<JsonDocument> RequestAsync(string operation, string text, CancellationToken token, string? voice = null, string? source = null)
+        // The user's term list rides with every translation, so an edit applies to the next sentence.
+        => SendAsync(new { op = operation, text, voice, src = source, glossary = operation == "translate" ? Glossary.Request : null }, token);
+
+    /// <summary>Several sentences in one model pass ("translate_batch"); the translations come back in order.</summary>
+    public async Task<string[]> TranslateBatchAsync(IReadOnlyList<string> texts, CancellationToken token, string? source = null)
+    {
+        using var response = await SendAsync(new { op = "translate_batch", texts, src = source, glossary = Glossary.Request }, token).ConfigureAwait(false);
+        var result = response.RootElement.TryGetProperty("texts", out var items) && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray().Select(item => item.GetString() ?? "").ToArray() : [];
+        if (result.Length != texts.Count || result.Any(string.IsNullOrWhiteSpace))
+            throw new UserMessageException($"{modelName} trả về bản dịch trống hoặc thiếu câu.");
+        return result;
+    }
+
+    private async Task<JsonDocument> SendAsync(object request, CancellationToken token)
     {
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
             if (process is null || process.HasExited) throw new UserMessageException("Runtime trên máy đã dừng. Bấm Bắt đầu để mở phiên mới.");
-            // The user's term list rides with every translation, so an edit applies to the next sentence.
-            string[][]? glossary = operation == "translate" ? Glossary.Request : null;
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { op = operation, text, voice, src = source, glossary })).ConfigureAwait(false);
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request)).ConfigureAwait(false);
             // Drain canceled replies so the next request reads its own response.
             string? line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();

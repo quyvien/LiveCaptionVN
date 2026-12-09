@@ -62,7 +62,7 @@ Mô hình dùng cho từng ngôn ngữ:
 | | Tiếng Anh | Các tiếng khác |
 |---|---|---|
 | Nghe trực tiếp | Whisper base.en + NLLB-200 (gói Nghe trực tiếp) | Whisper small đa ngôn ngữ + NLLB-200 (**cần thêm gói nghe nhiều ngôn ngữ**) |
-| YouTube & web | Opus-MT (gói YouTube) | NLLB-200 (**cần thêm gói Nghe trực tiếp**) |
+| YouTube & web | NLLB-200 nếu máy có gói Nghe trực tiếp, nếu không thì Opus-MT (gói YouTube) | NLLB-200 (**cần thêm gói Nghe trực tiếp**) |
 | Video & SRT | NLLB-200 (gói Nghe trực tiếp) | NLLB-200 (gói Nghe trực tiếp) |
 
 Giọng đọc luôn là tiếng Việt (VieNeu hoặc Piper), bất kể ngôn ngữ gốc.
@@ -104,6 +104,7 @@ Mẹo:
 - Phụ đề tiếng Việt, phụ đề YouTube tự dịch và các ngôn ngữ ngoài danh sách ở mục 4 bị bỏ qua; app nhắc **“Bật phụ đề (CC)”**.
 - Đổi phụ đề giữa chừng (ví dụ từ English sang 日本語) thì app chuyển theo: dịch phụ đề đang hiện, rồi dịch trước cả video khi trình phát tải xong phụ đề mới.
 - Phụ đề khác tiếng Anh được dịch bằng NLLB-200 nên cần cả gói Nghe trực tiếp. Nếu chưa cài, app báo lỗi kèm hướng dẫn.
+- **Muốn bản dịch YouTube chính xác hơn, cài thêm gói Nghe trực tiếp.** Khi máy có gói này, phụ đề tiếng Anh cũng được dịch bằng NLLB-200 thay cho Opus-MT. NLLB-200 hiểu lời nói tự nhiên tốt hơn hẳn (ví dụ “garlic” ra “tỏi” thay vì “nấm”, “subscribe button” ra “nút đăng ký”). Dòng trạng thái trong cửa sổ video cho biết app đang dùng bộ dịch nào.
 
 ## 6. Nghe trực tiếp mọi âm thanh trên máy
 

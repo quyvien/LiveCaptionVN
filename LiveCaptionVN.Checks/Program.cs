@@ -12,6 +12,12 @@ Glossary.FilePath = Path.Combine(checkData, "glossary.txt");
 TranslationCache.FilePath = Path.Combine(checkData, "translation-cache.jsonl");
 Notebook.FilePath = Path.Combine(checkData, "notebook.tsv");
 
+if (args.Contains("--youtube-translate-smoke"))
+{
+    await YouTubeTranslateSmoke.RunAsync();
+    return;
+}
+
 if (args.Contains("--browser-ui-smoke") || args.Contains("--browser-ui-local"))
 {
     BrowserUiSmoke.Run(args.Contains("--browser-ui-local"));
