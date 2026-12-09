@@ -28,6 +28,10 @@ internal static class LibraryChecks
         var terms = Glossary.Parse("# note\nmachine learning = học máy\n  GPU=card   đồ họa \nno equals sign\n= trống\nMachine Learning = máy học\n", out int invalid);
         check(terms.Count == 2 && terms[0] == ("Machine Learning", "máy học") && terms[1] == ("GPU", "card đồ họa") && invalid == 2,
             "Glossary: comments skipped, spaces tidied, bad lines counted, a later line for the same term wins");
+        Glossary.Parse("# note\nok = được\nno equals sign\n\n= trống\n", out IReadOnlyList<int> lines);
+        check(lines is [3, 5] && GlossaryWindow.InvalidLines(lines) == "dòng 3, 5"
+            && GlossaryWindow.InvalidLines([1, 2, 3, 4, 5, 6, 7]) == "dòng 1, 2, 3, 4, 5 và 2 dòng khác",
+            "Glossary: the editor names the lines it will skip, counting blank and comment lines");
         string saved = Glossary.FilePath;
         Glossary.FilePath = Path.Combine(root, "glossary.txt");
         try
@@ -75,7 +79,9 @@ internal static class LibraryChecks
             check(calls == 5, "Translation cache: an entry written after a torn line is not lost with it");
             TranslationCache.Put("k", "");
             check(!TranslationCache.TryGet("k", out _), "Translation cache: an empty translation is never kept");
+            int kept = TranslationCache.Count;
             TranslationCache.Clear();
+            check(kept >= 4 && TranslationCache.Count == 0, "Translation cache: the count shown beside the clear button, and zero after");
             await translate(cue, CancellationToken.None);
             check(calls == 6, "Translation cache: clearing forgets everything");
         }
@@ -142,6 +148,26 @@ internal static class LibraryChecks
         string manifest = Path.Combine(DubLibrary.FolderFor(video), "manifest.json");
         File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"00002.wav\"", "\"..\\\\..\\\\secret.wav\""));
         check(DubLibrary.Find(video) is null, "Saved dub: a manifest pointing outside its folder is refused");
+        // Deleting removes the voices and manifest only: the SRTs, and a file someone else put in the folder, stay.
+        string folder = DubLibrary.FolderFor(video), note = Path.Combine(folder, "ghi chú.txt");
+        File.WriteAllText(note, "của tôi");
+        check(DubLibrary.Delete(video) && !Directory.EnumerateFiles(folder, "*.wav").Any() && !File.Exists(Path.Combine(folder, "manifest.json"))
+            && File.Exists(note) && File.Exists(DubLibrary.SrtFor(video)) && File.Exists(video),
+            "Saved dub: deleting removes its voices but keeps the video, the SRTs and other files");
+        File.Delete(note);
+        check(DubLibrary.Delete(video) && !Directory.Exists(folder) && !DubLibrary.Delete(video),
+            "Saved dub: an emptied folder goes too, and deleting again is a no-op");
+        // Time left: nothing until enough is done, then from this run's own pace (a resumed run starts part way).
+        check(VideoWindow.Eta.Remaining(TimeSpan.FromSeconds(3), 0, .5) == "" && VideoWindow.Eta.Remaining(TimeSpan.FromMinutes(1), .5, .51) == ""
+            && VideoWindow.Eta.Remaining(TimeSpan.FromSeconds(30), 0, .75) == " • còn dưới 1 phút"
+            && VideoWindow.Eta.Remaining(TimeSpan.FromMinutes(2), .5, .6) == " • còn khoảng 8 phút"
+            && VideoWindow.Eta.Remaining(TimeSpan.FromMinutes(10), 0, .05).StartsWith(" • còn khoảng 3")
+            && VideoWindow.Eta.Remaining(TimeSpan.FromMinutes(10), 0, 1) == "",
+            "Saving: the time left is estimated from this run's pace and only once there is enough to go on");
+        var clock = TimeSpan.Zero;
+        var eta = new VideoWindow.Eta(() => clock);
+        string first = eta.Text(.4); clock = TimeSpan.FromMinutes(1);
+        check(first == "" && eta.Text(.5) == " • còn khoảng 5 phút", "Saving: a resumed save measures from where this run began, not from zero");
     }
 
     static void DialogueChecks(Action<bool, string> check)
@@ -198,6 +224,12 @@ internal static class LibraryChecks
                 "Notebook: the Anki export is front (original) and back (Vietnamese, source)");
             Notebook.Write(entries.Skip(1));
             check(Notebook.Read() is [{ English: "Hello." }], "Notebook: removing a sentence keeps the rest");
+            NotebookEntry[] many = [new("Machine learning is fun.", "Học máy rất vui.", "YouTube", default), new("Good morning.", "Chào buổi sáng.", "", default),
+                new("A dictionary.", "Một cuốn từ điển.", "bài 3", default)];
+            check(Notebook.Filter(many, "") .Count() == 3 && Notebook.Filter(many, "HOC MAY").Single() == many[0]
+                && Notebook.Filter(many, "tu dien").Single() == many[2] && Notebook.Filter(many, "từ điển").Single() == many[2]
+                && Notebook.Filter(many, "youtube").Single() == many[0] && !Notebook.Filter(many, "xyz").Any(),
+                "Notebook: search ignores case and Vietnamese accents (đ too) and looks in both languages and the source");
             Notebook.Changed -= count;
         }
         finally { Notebook.FilePath = saved; }

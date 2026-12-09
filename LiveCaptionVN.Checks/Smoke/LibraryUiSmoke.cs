@@ -69,9 +69,25 @@ internal static class LibraryUiSmoke
                     await bare.PrepareSafelyAsync();
                     Check(bare.PlayEnabled && bare.PrepareEnabled && bare.PlayingSavedDub, "Without the model pack, a saved dub can still be started");
                     await bare.ShutdownAsync();
+                    // Deleting the saved dub: offered while one exists, gone after, the sentences still loaded.
+                    Check(window.DeleteDubOffered, "A saved dub can be deleted");
+                    await window.DeleteSavedDubAsync(confirm: false);
+                    Check(!window.DeleteDubOffered && DubLibrary.Find(video) is null && window.SourceCount > 0 && File.Exists(DubLibrary.SrtFor(video))
+                        && window.StatusText.StartsWith("Đã xóa bản lồng tiếng") && !window.PlayingSavedDub,
+                        "Deleting the saved dub keeps the video, the Vietnamese SRT and the loaded sentences");
                     var glossary = new GlossaryWindow(); glossary.Show(); Shot(glossary, Path.Combine(shots, "4-glossary.png")); glossary.Close();
                     Notebook.Add("Ask not what your country can do for you.", "Đừng hỏi tổ quốc làm được gì cho bạn.", "YouTube");
-                    var notebook = new NotebookWindow(); notebook.Show(); Shot(notebook, Path.Combine(shots, "5-notebook.png")); notebook.Close();
+                    Notebook.Add("Look it up in the dictionary.", "Tra trong từ điển.", "Bài học.mp4");
+                    var notebook = new NotebookWindow(); notebook.Show();
+                    notebook.HideTranslations(true);
+                    Check(notebook.Shown == 2 && notebook.ShownVietnamese(0).StartsWith("• • •"), "Notebook: hiding translations covers every card");
+                    Check(notebook.Flip(0) && notebook.ShownVietnamese(0) == "Tra trong từ điển." && notebook.ShownVietnamese(1).StartsWith("• • •"),
+                        "Notebook: turning one card over shows only its translation");
+                    Shot(notebook, Path.Combine(shots, "5-notebook.png"));
+                    notebook.Search("tu dien");
+                    Check(notebook.Shown == 1 && notebook.ShownVietnamese(0) == "Tra trong từ điển.", "Notebook: searching without accents finds the sentence and keeps it turned over");
+                    Shot(notebook, Path.Combine(shots, "6-notebook-search.png"));
+                    notebook.Close();
                     Console.WriteLine("Real WPF window and Whisper; the voice was a fake. Screenshots: " + shots);
                 }
                 catch (Exception ex) { failure = ex; }

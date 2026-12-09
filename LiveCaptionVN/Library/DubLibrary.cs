@@ -48,6 +48,18 @@ public static class DubLibrary
         return dub.Cues.All(cue => File.Exists(Path.Combine(folder, cue.File))) ? dub : null;
     }
 
+    /// <summary>Removes a video's saved dub: its voices and manifest. The Vietnamese SRT beside the video stays,
+    /// and so does anything else someone put in the folder. False when there was nothing to remove.</summary>
+    public static bool Delete(string video)
+    {
+        string folder = FolderFor(video);
+        if (!Directory.Exists(folder)) return false;
+        foreach (string pattern in new[] { "*.wav", "*.tmp", "manifest.json" })
+            foreach (string file in Directory.EnumerateFiles(folder, pattern)) File.Delete(file);
+        if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+        return true;
+    }
+
     static SavedDub? Read(string folder)
     {
         try

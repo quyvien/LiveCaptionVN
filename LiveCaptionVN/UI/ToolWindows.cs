@@ -50,6 +50,7 @@ sealed class GlossaryWindow : Window
         FontFamily = Theme.Font("UiFont"), Padding = new Thickness(8)
     };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+    private readonly Button clearCache = ToolWindows.Button("Xóa bộ nhớ bản dịch");
     private bool dirty;
 
     public GlossaryWindow()
@@ -71,7 +72,9 @@ sealed class GlossaryWindow : Window
         save.Click += (_, _) => Save();
         var close = ToolWindows.Button("Đóng");
         close.Click += (_, _) => Close();
-        actions.Children.Add(save); actions.Children.Add(close);
+        clearCache.Click += (_, _) => ClearCache();
+        clearCache.ToolTip = "App nhớ các câu đã dịch để mở lại video là có ngay. Xóa đi khi muốn dịch lại từ đầu, ví dụ sau khi một bản dịch cũ bị sai.";
+        actions.Children.Add(save); actions.Children.Add(close); actions.Children.Add(clearCache);
         var bottom = new StackPanel();
         bottom.Children.Add(status); bottom.Children.Add(actions);
         DockPanel.SetDock(bottom, Dock.Bottom);
@@ -80,6 +83,7 @@ sealed class GlossaryWindow : Window
         root.Children.Add(editor);
         Content = root;
         editor.Text = Glossary.ReadText();
+        ShowCache();
         editor.TextChanged += (_, _) => { dirty = true; Describe(); };
         Describe();
         Closing += (_, e) =>
@@ -93,10 +97,30 @@ sealed class GlossaryWindow : Window
 
     private void Describe()
     {
-        var terms = Glossary.Parse(editor.Text, out int invalid);
-        status.Text = $"{terms.Count} thuật ngữ" + (invalid > 0 ? $" • {invalid} dòng thiếu dấu = hoặc thiếu một bên, sẽ bị bỏ qua" : "")
+        var terms = Glossary.Parse(editor.Text, out IReadOnlyList<int> invalid);
+        status.Text = $"{terms.Count} thuật ngữ" + (invalid.Count > 0 ? $" • {InvalidLines(invalid)} thiếu dấu = hoặc thiếu một bên, sẽ bị bỏ qua" : "")
             + (dirty ? " • chưa lưu" : "");
-        status.Foreground = invalid > 0 ? Theme.Brush("Oxblood") : Theme.Brush("Faint");
+        status.Foreground = invalid.Count > 0 ? Theme.Brush("Oxblood") : Theme.Brush("Faint");
+    }
+
+    // "dòng 3, 7": the first few, so a long broken list still reads in one line.
+    internal static string InvalidLines(IReadOnlyList<int> lines) =>
+        "dòng " + string.Join(", ", lines.Take(5)) + (lines.Count > 5 ? $" và {lines.Count - 5} dòng khác" : "");
+
+    private void ShowCache()
+    {
+        int count = TranslationCache.Count;
+        clearCache.Content = count > 0 ? $"Xóa bộ nhớ bản dịch ({count:N0} câu)" : "Bộ nhớ bản dịch trống";
+        clearCache.IsEnabled = count > 0;
+    }
+
+    private void ClearCache()
+    {
+        if (MessageBox.Show(this, "Xóa mọi câu đã dịch app đang nhớ? Video mở lại sẽ được dịch lại từ đầu.\n\nBản lồng tiếng đã lưu cạnh video không bị ảnh hưởng.",
+                "LiveCaptionVN", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        TranslationCache.Clear();
+        ShowCache();
+        status.Text = "Đã xóa bộ nhớ bản dịch."; status.Foreground = Theme.Brush("Faint");
     }
 
     private bool Save()
@@ -125,7 +149,15 @@ sealed class NotebookWindow : Window
         HorizontalContentAlignment = HorizontalAlignment.Stretch, SelectionMode = SelectionMode.Extended
     };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Style = null };
-    private readonly CheckBox hide = new() { Content = "Che bản dịch (tự kiểm tra)", Margin = new Thickness(0, 0, 0, 10) };
+    private readonly CheckBox hide = new() { Content = "Che bản dịch (tự kiểm tra)", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox search = new() { Width = 260, FontSize = 14, Padding = new Thickness(6, 3, 6, 3), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly HashSet<NotebookEntry> revealed = [];
+    const string Hidden = "• • •  (bấm vào câu hoặc phím cách để xem nghĩa)";
+    internal int Shown => list.Items.Count;
+    internal void Search(string query) => search.Text = query;
+    internal bool Flip(int index) => index < list.Items.Count && Flip((ListBoxItem)list.Items[index]);
+    internal string ShownVietnamese(int index) => ((TextBlock)((StackPanel)((ListBoxItem)list.Items[index]).Content).Children[1]).Text;
+    internal void HideTranslations(bool value) => hide.IsChecked = value;
 
     public NotebookWindow()
     {
@@ -135,11 +167,21 @@ sealed class NotebookWindow : Window
         head.Children.Add(ToolWindows.Heading("Sổ tay học tiếng Anh"));
         head.Children.Add(new TextBlock
         {
-            Text = "Câu bạn lưu từ lịch sử phụ đề (nhấn đúp, phím S hoặc chuột phải vào một câu). Xuất ra tệp để nhập vào Anki làm thẻ ghi nhớ.",
+            Text = "Câu bạn lưu từ lịch sử phụ đề (nhấn đúp, phím S hoặc chuột phải vào một câu). Che bản dịch để tự kiểm tra, rồi bấm vào câu để lật xem nghĩa. Xuất ra tệp để nhập vào Anki làm thẻ ghi nhớ.",
             Style = Theme.Style("Note"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
         });
-        hide.Checked += (_, _) => Refresh(); hide.Unchecked += (_, _) => Refresh();
-        head.Children.Add(hide);
+        hide.Checked += (_, _) => { revealed.Clear(); Refresh(); };
+        hide.Unchecked += (_, _) => { revealed.Clear(); Refresh(); };
+        search.TextChanged += (_, _) => Refresh();
+        System.Windows.Automation.AutomationProperties.SetName(search, "Tìm trong sổ tay");
+        var tools = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
+        var find = new StackPanel { Orientation = Orientation.Horizontal };
+        find.Children.Add(new TextBlock { Text = "Tìm", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        find.Children.Add(search);
+        tools.Children.Add(find);
+        DockPanel.SetDock(hide, Dock.Right);
+        tools.Children.Add(hide);
+        head.Children.Add(tools);
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
 
@@ -158,7 +200,17 @@ sealed class NotebookWindow : Window
         root.Children.Add(bottom);
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         System.Windows.Automation.AutomationProperties.SetName(list, "Câu trong sổ tay");
-        list.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Delete) Remove(); };
+        list.KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Delete) Remove();
+            else if (e.Key == System.Windows.Input.Key.Space && list.SelectedItem is ListBoxItem chosen) { Flip(chosen); e.Handled = true; }
+        };
+        // One click on a hidden card turns it over; Ctrl and Shift clicks only select, for deleting several.
+        list.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
+            if (e.OriginalSource is DependencyObject hit && ItemsControl.ContainerFromElement(list, hit) is ListBoxItem item) Flip(item);
+        };
         root.Children.Add(list);
         Content = root;
         Action changed = () => Dispatcher.BeginInvoke(Refresh);
@@ -170,20 +222,39 @@ sealed class NotebookWindow : Window
     private void Refresh()
     {
         var entries = Notebook.Read();
+        var shown = Notebook.Filter(entries, search.Text).ToList();
         list.Items.Clear();
-        foreach (var entry in entries.Reverse())
+        foreach (var entry in Enumerable.Reverse(shown))
         {
             var item = new StackPanel { Margin = new Thickness(0, 8, 0, 8), Tag = entry };
             item.Children.Add(new TextBlock { Text = entry.English, FontFamily = Theme.Font("CaptionFont"), FontWeight = FontWeights.Bold, FontSize = 15, TextWrapping = TextWrapping.Wrap });
-            var vietnamese = new TextBlock { Text = hide.IsChecked == true ? "• • •  (bỏ chọn ô che bản dịch để xem)" : entry.Vietnamese, FontFamily = Theme.Font("CaptionFont"), FontSize = 15.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
-            if (hide.IsChecked == true) vietnamese.Foreground = Theme.Brush("Faint");
+            var vietnamese = new TextBlock { FontFamily = Theme.Font("CaptionFont"), FontSize = 15.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
             item.Children.Add(vietnamese);
+            ShowSide(vietnamese, entry);
             string when = entry.Saved == default ? "" : entry.Saved.ToString("dd/MM/yyyy");
             item.Children.Add(new TextBlock { Text = string.Join(" • ", new[] { entry.Source, when }.Where(x => x.Length > 0)), FontSize = 12, Foreground = Theme.Brush("Faint"), Margin = new Thickness(0, 2, 0, 0) });
             System.Windows.Automation.AutomationProperties.SetName(item, entry.English);
             list.Items.Add(new ListBoxItem { Content = item, Tag = entry });
         }
-        status.Text = entries.Count == 0 ? "Sổ tay đang trống." : $"{entries.Count} câu • tệp: {Notebook.FilePath}";
+        status.Text = entries.Count == 0 ? "Sổ tay đang trống."
+            : shown.Count < entries.Count ? $"Tìm thấy {shown.Count}/{entries.Count} câu"
+            : $"{entries.Count} câu • tệp: {Notebook.FilePath}";
+    }
+
+    private void ShowSide(TextBlock vietnamese, NotebookEntry entry)
+    {
+        bool covered = hide.IsChecked == true && !revealed.Contains(entry);
+        vietnamese.Text = covered ? Hidden : entry.Vietnamese;
+        if (covered) vietnamese.Foreground = Theme.Brush("Faint"); else vietnamese.ClearValue(TextBlock.ForegroundProperty);
+    }
+
+    // Turns a covered card over, or covers it again; does nothing while translations are shown.
+    private bool Flip(ListBoxItem item)
+    {
+        if (hide.IsChecked != true || item.Tag is not NotebookEntry entry || item.Content is not StackPanel { Children: [_, TextBlock vietnamese, ..] }) return false;
+        if (!revealed.Remove(entry)) revealed.Add(entry);
+        ShowSide(vietnamese, entry);
+        return true;
     }
 
     private void Remove()
