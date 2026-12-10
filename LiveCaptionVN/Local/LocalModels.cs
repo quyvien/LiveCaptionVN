@@ -36,6 +36,10 @@ public sealed class LocalModels(string root, string? scripts = null)
         Directory.Exists(Path.Combine(Root, "models", "vieneu-v3-turbo", "onnx_update")) &&
         Directory.EnumerateFiles(Path.Combine(Root, "models", "vieneu-v3-turbo", "onnx_update")).Any() &&
         SetupStepDone("youtube-models");
+    // Voice cloning ("Giọng người nói"): VieNeu reads these two from its model folder.
+    public string SpeakerEncoder => Path.Combine(Root, "models", "vieneu-v3-turbo", "speaker_encoder.onnx");
+    public string Denoiser => Path.Combine(Root, "models", "vieneu-v3-turbo", "denoiser.onnx");
+    public bool HasSpeakerVoice => File.Exists(SpeakerEncoder) && File.Exists(Denoiser);
     public void Validate()
     {
         var missing = MissingFiles();

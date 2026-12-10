@@ -8,6 +8,12 @@ internal static class VideoChecks
 {
     public static async Task RunAsync(Action<bool, string> check)
     {
+        await VoiceSampleBridgeAsync(check);
+        // The worker keeps 8 cloned voices; the app must forget the same ones, or a dropped voice fails every cue.
+        var names = new SpeakerVoiceNames();
+        for (int i = 0; i < 9; i++) names.Add($"speaker:{i:x12}");
+        check(!names.Contains($"speaker:{0:x12}") && names.Contains($"speaker:{8:x12}") && names.Contains($"speaker:{1:x12}")
+              && SpeakerVoiceNames.Capacity == 8, "The app forgets the oldest cloned voice after 8, like the worker");
         var parsed = TimedSubtitles.ParseSrt("\uFEFF2\r\n00:00:05,500 --> 00:00:07,000\r\n<b>Hello</b> &amp; welcome.\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.000\r\nFirst line\r\nsecond line.");
         check(parsed.Count == 2 && parsed[0].Start == 1 && parsed[1].Start == 5.5 && parsed[1].English == "Hello & welcome." && parsed[0].English.Contains("second line"), "SRT parses BOM/CRLF, sorts timestamps and decodes formatting");
         bool rejected = false;
@@ -297,6 +303,51 @@ internal static class VideoChecks
         }
         public Task PlayAsync(byte[] audio, CancellationToken token) => Task.CompletedTask;
         public Task PlayAsync(byte[] audio, double slotSeconds, CancellationToken token) => Task.CompletedTask;
+    }
+    // "Giọng người nói": the extension posts ~8 s of 16 kHz int16 speech to /voice-sample.
+    static async Task VoiceSampleBridgeAsync(Action<bool, string> check)
+    {
+        static string Pcm(double seconds, int extra = 0) => Convert.ToBase64String(new byte[(int)(seconds * 16000) * 2 + extra]);
+        var session = Guid.NewGuid();
+        var good = new BrowserVoiceSample(session, "video123", 16000, Pcm(8));
+        check(BrowserBridge.IsValid(good, out var pcm) && pcm.Length == 8 * 16000 * 2, "A 16 kHz, 8-second voice sample is valid");
+        check(!BrowserBridge.IsValid(good with { Pcm = Pcm(2) }, out _) && !BrowserBridge.IsValid(good with { Pcm = Pcm(13) }, out _)
+              && !BrowserBridge.IsValid(good with { SampleRate = 44100 }, out _) && !BrowserBridge.IsValid(good with { Pcm = Pcm(8, 1) }, out _)
+              && !BrowserBridge.IsValid(good with { SessionId = Guid.Empty }, out _) && !BrowserBridge.IsValid(good with { VideoId = "x" }, out _)
+              && !BrowserBridge.IsValid(good with { Pcm = "not base64!" }, out _),
+            "Voice samples shorter than 3 s, longer than 12 s, not 16 kHz, odd-sized, sessionless, badly named or not base64 are refused");
+
+        BrowserBridge bridge;
+        try { bridge = new BrowserBridge(); bridge.Start(); }
+        catch (System.Net.Sockets.SocketException) { check(true, "SKIP voice-sample bridge checks: port 18765 is in use (is the app running?)"); return; }
+        await using var owned = bridge;
+        var received = new List<(BrowserVoiceSample Sample, byte[] Pcm)>();
+        bridge.VoiceSample += (sample, bytes) => received.Add((sample, bytes));
+        using var http = new HttpClient();
+        async Task<(int Status, string Body)> Post(string path, string json, string? token = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:18765" + path)
+            { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            request.Headers.Add("X-LiveCaption-Token", token ?? bridge.Token);
+            using var response = await http.SendAsync(request);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+        static string Json(BrowserVoiceSample sample) => JsonSerializer.Serialize(new
+            { sessionId = sample.SessionId, videoId = sample.VideoId, sampleRate = sample.SampleRate, pcm = sample.Pcm });
+        bridge.CurrentSession = session;
+        check((await Post("/voice-sample", Json(good), "wrong")).Status == 403 && received.Count == 0, "A voice sample with the wrong pairing code is refused");
+        check((await Post("/voice-sample", Json(good with { Pcm = Pcm(40) }))).Status == 403 && received.Count == 0, "A voice sample over 1 MB is refused");
+        check((await Post("/voice-sample", Json(good with { SessionId = Guid.NewGuid() }))).Status == 410 && received.Count == 0,
+            "A voice sample from another session gets 410 and changes nothing");
+        bridge.EndSession(session);
+        check((await Post("/voice-sample", Json(good))).Status == 410 && received.Count == 0, "A voice sample for an ended session gets 410");
+        bridge.EndSession(Guid.Empty);
+        check((await Post("/voice-sample", Json(good))).Status == 200 && received.Count == 1 && received[0].Pcm.Length == 8 * 16000 * 2
+              && received[0].Sample.VideoId == "video123", "A valid voice sample is accepted once with its decoded audio");
+        string state = JsonSerializer.Serialize(new { sessionId = session, started = true });
+        check((await Post("/state", state)).Body == "{}", "/state answers {} while no voice sample is wanted");
+        bridge.WantVoiceSample = true;
+        check((await Post("/state", state)).Body == "{\"voiceSample\":true}", "/state asks for a voice sample while one is wanted");
     }
     private sealed class BatchedBackend : IStagedVideoPreparation, IBatchTranslation
     {

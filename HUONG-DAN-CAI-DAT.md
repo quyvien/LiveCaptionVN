@@ -99,6 +99,12 @@ Mẹo:
 - Nên tạm dừng video khoảng 20–30 giây lúc đầu để app nạp xong giọng đọc.
 - Giọng đọc mặc định là **Tự động**: người nói là nữ thì app đọc bằng **Quỳnh Anh**, là nam thì đọc bằng **Xuân Vĩnh**. Khi đổi người nói, giọng đổi theo sau khoảng một câu. Nếu nhận sai (nhạc nền to, giọng trẻ em…), chọn hẳn **Xuân Vĩnh** hoặc **Quỳnh Anh** ở góc trên bên phải.
 - Video hội thoại (phim, phỏng vấn): chọn giọng **Hai giọng (hội thoại)**. Mỗi khi phụ đề đổi lượt người nói (dòng bắt đầu bằng `-` hoặc `>>`), app đổi sang giọng còn lại.
+- **Đọc bằng giọng của chính người nói:** chọn giọng **Giọng người nói** (cần tiện ích 0.10.0 trở lên).
+  - Khi người trong video bắt đầu nói, tiện ích giữ khoảng 8 giây giọng của họ và gửi một lần cho app trên máy. App tạo giọng đọc tiếng Việt giống người đó; các câu tiếp theo được đọc bằng giọng này.
+  - Trong lúc chờ người trong video nói đủ khoảng 8 giây, app đọc bằng giọng **Tự động**. Dòng trạng thái báo khi giọng đã sẵn sàng.
+  - Mỗi video lấy giọng một lần. Video nhiều người nói vẫn dùng chung một giọng, của người nói đầu tiên.
+  - Lần đầu dùng, app cần tải thêm khoảng 71 MB mô hình: mở trang **YouTube & web** và bấm **Tải và cài đặt**.
+  - Đoạn âm thanh chỉ nằm trong bộ nhớ của app, không được lưu ra đĩa và không rời khỏi máy.
 - Mở lại một video đã xem: các câu đã dịch được lấy lại ngay từ bộ nhớ đệm trên máy, không phải chờ dịch lại.
 - **Tắt giọng đọc** để chỉ xem phụ đề. **Dừng phiên** để kết thúc; tiếng gốc của tab được bật lại.
 - Phụ đề tiếng Việt, phụ đề YouTube tự dịch và các ngôn ngữ ngoài danh sách ở mục 4 bị bỏ qua; app nhắc **“Bật phụ đề (CC)”**.

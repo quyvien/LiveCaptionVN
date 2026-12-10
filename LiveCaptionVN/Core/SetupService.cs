@@ -95,7 +95,9 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         var steps = liveReady ? BuildSteps(pack).Where(s => s.Marker == WhisperSmallMarker).ToList() : BuildSteps(pack);
         bool StepDone(Step step) => File.Exists(MarkerPath(step.Marker)) || (step.AlreadyDone?.Invoke() ?? false);
         // Only multilingual Whisper left to fetch (the live pack is in place): about 470 MB, not a full install.
+        // Likewise only the speaker-voice models (about 71 MB) left in a YouTube pack that is already installed.
         long need = liveReady || pack == SetupPack.Multilingual && steps.Where(s => s.Marker != WhisperSmallMarker).All(StepDone)
+            || pack == SetupPack.YouTube && steps.Where(s => s.Marker != SpeakerVoiceMarker).All(StepDone)
             ? 1L * 1024 * 1024 * 1024 : RequiredFreeBytes(pack);
         long free = steps.All(StepDone) ? long.MaxValue : host.FreeBytes(models.Root); // A no-op rerun needs no space.
         if (free < need)
@@ -144,6 +146,7 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
         Log("=== Hoàn tất ===");
     }
 
+    const string SpeakerVoiceMarker = "speaker-voice-models";
     List<Step> BuildSteps(SetupPack pack)
     {
         string baseVenv = Path.Combine(Runtime, "venv");
@@ -159,6 +162,12 @@ public sealed class SetupService(LocalModels models, ISetupHost? host = null)
             list.Add(new("youtube-venv", "Tạo môi trường YouTube", 2, _ => Exec("Tạo môi trường YouTube", Uv, ["venv", "--python", BasePython, Path.Combine(Runtime, "youtube")]), () => File.Exists(YouTubePython)));
             list.Add(new("youtube-requirements", "Cài PyTorch và thư viện YouTube", 30, _ => Exec("Cài PyTorch và thư viện YouTube", Uv, PipLocked(YouTubePython, "youtube_requirements.lock"))));
             list.Add(new("youtube-models", "Tải model YouTube", 40, _ => Exec("Tải model YouTube", YouTubePython, [Path.Combine(models.Scripts, "download_youtube_models.py")])));
+            // Added after 0.3.1: installs that already have youtube-models fetch only these ~71 MB. A deleted
+            // file must be downloaded again, so the marker alone is not enough.
+            if (!models.HasSpeakerVoice)
+                try { File.Delete(MarkerPath(SpeakerVoiceMarker)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            list.Add(new(SpeakerVoiceMarker, "Tải model giọng người nói", 5, _ => Exec("Tải model giọng người nói", YouTubePython,
+                [Path.Combine(models.Scripts, "download_youtube_models.py"), "--speaker-voice-only"])));
         }
         else
             list.Add(new("live-models", "Tải model Lồng tiếng", 50, _ => Exec("Tải model Lồng tiếng", BasePython, [Path.Combine(models.Scripts, "download_models.py")])));

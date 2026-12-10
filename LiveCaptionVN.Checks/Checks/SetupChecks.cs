@@ -79,9 +79,13 @@ internal static class SetupChecks
                 $"uv.exe venv --python {py} {rt}/youtube",
                 $"uv.exe pip install --python {ypy} --require-hashes -r {scripts}/youtube_requirements.lock {idx}",
                 $"python.exe {scripts}/download_youtube_models.py",
+                $"python.exe {scripts}/download_youtube_models.py --speaker-voice-only",
             };
             check(host.Calls.SequenceEqual(expected), "YouTube pack runs uv, python, venvs, pip installs and model download in order");
             if (!host.Calls.SequenceEqual(expected)) Console.WriteLine(string.Join("\n", host.Calls));
+            // The fake host runs no script: put the speaker-voice files where the real download would.
+            foreach (string name in new[] { "speaker_encoder.onnx", "denoiser.onnx" })
+            { Directory.CreateDirectory(Path.Combine(yt.Root, "models", "vieneu-v3-turbo")); File.WriteAllText(Path.Combine(yt.Root, "models", "vieneu-v3-turbo", name), "x"); }
             check(File.Exists(Path.Combine(yt.Root, ".local-runtime", "uv", "uv.exe")) && !File.Exists(Path.Combine(yt.Root, ".local-runtime", "uv.zip")), "uv is extracted and the zip removed");
             var env = host.Envs[0];
             check(env["UV_PYTHON_INSTALL_DIR"] == Path.Combine(yt.Root, ".local-runtime", "python") && env["UV_CACHE_DIR"] == Path.Combine(yt.Root, ".local-runtime", "cache") &&
@@ -105,6 +109,18 @@ internal static class SetupChecks
             host.Calls.Clear(); steps.Clear();
             new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult();
             check(host.Calls.Count == 0 && steps.Count > 0 && steps[^1].Fraction == 1.0, "A second run after every step is done issues no commands");
+            string denoiser = Path.Combine(yt.Root, "models", "vieneu-v3-turbo", "denoiser.onnx");
+            File.Delete(denoiser); host.Calls.Clear();
+            new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult();
+            check(host.Calls.SequenceEqual(new[] { $"python.exe {scripts}/download_youtube_models.py --speaker-voice-only" }),
+                "A missing cloning model downloads only the speaker-voice models again");
+            File.WriteAllText(denoiser, "x"); host.Calls.Clear();
+            // An install that already has the pack only fetches ~71 MB: it must not ask for 4 GB free.
+            File.Delete(denoiser); host.Free = 2L * 1024 * 1024 * 1024; string? speakerSpace = null;
+            try { new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult(); }
+            catch (UserMessageException ex) { speakerSpace = ex.Message; }
+            check(speakerSpace is null && host.Calls.Count == 1, "Fetching only the speaker-voice models needs 1 GB free, not the full pack's 4 GB");
+            File.WriteAllText(denoiser, "x"); host.Calls.Clear(); host.Free = long.MaxValue;
 
             host.Free = 0; string? fullMessage = null;
             try { new SetupService(yt, host) { UvSha256 = hash }.InstallAsync(SetupPack.YouTube, progress, default).GetAwaiter().GetResult(); }
@@ -221,6 +237,11 @@ internal static class SetupChecks
             check(!models.HasYouTubePack, "HasYouTubePack is false when the in-app setup folder lacks youtube-models.done");
             File.WriteAllText(Path.Combine(setup, "youtube-models.done"), "x");
             check(models.HasYouTubePack, "HasYouTubePack is true once youtube-models.done exists");
+            check(!models.HasSpeakerVoice, "HasSpeakerVoice is false without the cloning models");
+            File.WriteAllText(Path.Combine(root, "models", "vieneu-v3-turbo", "speaker_encoder.onnx"), "x");
+            check(!models.HasSpeakerVoice, "HasSpeakerVoice needs both cloning models");
+            File.WriteAllText(Path.Combine(root, "models", "vieneu-v3-turbo", "denoiser.onnx"), "x");
+            check(models.HasSpeakerVoice, "HasSpeakerVoice is true once speaker_encoder.onnx and denoiser.onnx exist");
 
             foreach (string file in models.MissingFiles()) { Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, "x"); }
             check(!models.HasLivePack, "HasLivePack is false with the files but no live-models.done in the setup folder");

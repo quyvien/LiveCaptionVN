@@ -13,6 +13,8 @@ internal sealed class YouTubeLocalBackend : ITempoReadbackAudio, IBatchTranslati
     private readonly bool nllbForEnglish;
     private readonly object start = new();
     private LocalWorker? opus, nllb;
+    // One cloned voice per video for this backend's lifetime ("Giọng người nói").
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> speakerVoices = new();
     private Task? opusReady, nllbReady;
 
     public YouTubeLocalBackend(LocalModels models)
@@ -113,6 +115,39 @@ internal sealed class YouTubeLocalBackend : ITempoReadbackAudio, IBatchTranslati
             worker = nllb ??= new LocalWorker(models, LocalWorkerMode.LiveTranslation);
             return nllbReady ??= worker.StartAsync(lifetime.Token);
         }
+    }
+
+    public bool HasSpeakerVoice => models.HasSpeakerVoice;
+    private int speakerWarm;
+    // Once "Giọng người nói" is chosen: load the cloning models while the extension collects the sample,
+    // so the enrolment that follows takes seconds instead of holding up reading for 7–16 s.
+    public void WarmSpeakerVoice()
+    {
+        if (!models.HasSpeakerVoice || Interlocked.Exchange(ref speakerWarm, 1) == 1) return;
+        _ = speech.WarmSpeakerAsync(CancellationToken.None).ContinueWith(task =>
+        {
+            if (task.IsFaulted) { Diagnostics.Mark("speaker_voice_warm_failed", detail: new { task.Exception!.GetBaseException().Message }); Interlocked.Exchange(ref speakerWarm, 0); }
+        }, TaskScheduler.Default);
+    }
+    public bool KnowsVoice(string voice) => speech.Knows(voice);
+
+    /// <summary>The voice cloned for a video, if this backend made one and its worker still knows it.</summary>
+    public string? SpeakerVoiceFor(string videoId)
+    {
+        if (!speakerVoices.TryGetValue(videoId, out var name)) return null;
+        if (speech.Knows(name)) return name;
+        speakerVoices.TryRemove(videoId, out _);
+        return null;
+    }
+
+    public async Task<string> EnrollSpeakerAsync(string videoId, byte[] pcm16, int sampleRate, CancellationToken token)
+    {
+        if (SpeakerVoiceFor(videoId) is { } known) return known;
+        if (!models.HasSpeakerVoice)
+            throw new UserMessageException("Giọng người nói cần thêm khoảng 71 MB mô hình. Mở trang YouTube & web và bấm “Tải và cài đặt”.");
+        string name = await speech.EnrollAsync(pcm16, sampleRate, token).ConfigureAwait(false);
+        speakerVoices[videoId] = name;
+        return name;
     }
 
     public Task<byte[]> SynthesizeAsync(string text, string voice, CancellationToken token)

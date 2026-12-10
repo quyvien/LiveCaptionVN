@@ -91,6 +91,20 @@ public sealed class LocalWorker : IAsyncDisposable
         return result;
     }
 
+    /// <summary>Clones a voice from int16 mono PCM ("enroll"); returns its name, valid while this worker runs.</summary>
+    public async Task<string> EnrollAsync(byte[] pcm16, int sampleRate, CancellationToken token)
+    {
+        using var response = await SendAsync(new { op = "enroll", pcm = Convert.ToBase64String(pcm16), sr = sampleRate }, token).ConfigureAwait(false);
+        return response.RootElement.TryGetProperty("voice", out var voice) && voice.GetString() is { Length: > 0 } name
+            ? name : throw new UserMessageException("Không lấy được giọng người nói từ mẫu âm thanh.");
+    }
+
+    // Starts loading the voice-cloning models on a worker thread; the reply comes back at once.
+    public async Task WarmSpeakerAsync(CancellationToken token)
+    {
+        using var _ = await SendAsync(new { op = "warm_speaker" }, token).ConfigureAwait(false);
+    }
+
     private async Task<JsonDocument> SendAsync(object request, CancellationToken token)
     {
         await gate.WaitAsync(token).ConfigureAwait(false);
