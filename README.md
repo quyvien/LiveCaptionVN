@@ -42,3 +42,9 @@ Khi thử offline, chọn **Mô phỏng** và tắt giọng đọc trước khi 
 Mã đã build và kiểm tra bằng dữ liệu tổng hợp/session giả lập. Chưa xác nhận thu video thật hoặc dịch qua Azure thật; xem bảng kiểm thử trong liên kết trên.
 
 Đã thử thêm **ba model trên máy thật** bằng WAV tiếng Anh công khai, sinh giọng Việt và phát/hủy bằng bộ phát Windows. Đây chưa phải nghiệm thu YouTube hoặc xác nhận bằng tai người dùng. NLLB có giấy phép phi thương mại; chế độ này dành cho bản thử nghiệm cá nhân. Models/runtime nằm trong `models/`, `.local-runtime/` và được Git bỏ qua.
+
+## Giấy phép
+
+Mã nguồn dùng giấy phép [MIT](LICENSE). Phông Be Vietnam Pro dùng giấy phép SIL OFL ([OFL.txt](LiveCaptionVN/Fonts/OFL.txt)).
+
+Các mô hình app tải về máy (Whisper, NLLB-200, OPUS-MT, VieNeu-TTS…) không nằm trong repo và theo giấy phép riêng của từng mô hình. NLLB-200 chỉ cho phép dùng phi thương mại.
