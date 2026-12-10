@@ -546,3 +546,123 @@ console.log('PASS extension: pitch of male (110–140 Hz) and female (215–250 
   assert.equal(toOffscreen.at(-1).type, 'stop'); assert.equal(closed, 1);
   console.log('PASS extension: tab audio captured instead of muting, original kept at the chosen level, pitch placed on the video clock once, stopped on disconnect');
 }
+
+// --- Giọng người nói: a speaker sample, collected only when the app asks ---
+{
+  const sampleSource = await readFile(new URL('./voice-sample.js', import.meta.url), 'utf8');
+  const vsCtx = vm.createContext({ Math, Float32Array, Int16Array, Uint8Array, String, btoa });
+  vm.runInContext(sampleSource + ';globalThis.V = LiveCaptionVoiceSample;', vsCtx);
+  const V = vsCtx.V;
+  const chunk = (voiced, rate = 48000) => voiced ? voice(140, rate, 4096) : new Float32Array(4096);
+  const feed = (collector, seconds, voiced, rate = 48000) => {
+    for (let fed = 0; fed < seconds * rate; fed += 4096) collector.push(chunk(voiced, rate), rate, voiced);
+  };
+  const decodedSeconds = base64 => Buffer.from(base64, 'base64').length / 2 / 16000;
+  const c = V.create();
+  feed(c, 10, false);
+  assert.equal(c.ready(), false, 'unvoiced audio never counts');
+  feed(c, 7.5, true);
+  assert.equal(c.ready(), false, 'not ready before 8 s of speech');
+  feed(c, 1, true);
+  assert.equal(c.ready(), true, 'ready after 8 s of speech');
+  const taken = c.take();
+  assert.ok(Math.abs(decodedSeconds(taken) - 8) <= 0.05, `8 s of 16 kHz int16, got ${decodedSeconds(taken)}`);
+  assert.equal(c.ready(), false, 'take() empties the collector');
+  feed(c, 4.5, true, 44100); c.reset(); feed(c, 4.5, true, 44100);
+  assert.equal(c.ready(), false, 'reset() empties the collector');
+  feed(c, 4, true, 44100);
+  assert.ok(c.ready() && Math.abs(decodedSeconds(c.take()) - 8) <= 0.05, '44.1 kHz input is resampled to 16 kHz');
+  console.log('PASS extension: voice sample keeps 8 s of speech at 16 kHz, skips silence, resets and empties');
+
+  // offscreen.js: the processor feeds the collector only while the app wants a sample, once per request.
+  let onMessage, processor, sourceNode;
+  const sentUp = [];
+  const node = () => ({ cut: [], connect(target) { this.to = target; return target || node(); }, disconnect(target) { this.cut.push(target); }, gain: { value: 0 } });
+  const offCtx = vm.createContext({ Math, Float32Array, Int16Array, Uint8Array, String, btoa, Date, clearInterval() {}, setInterval: () => 1,
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
+    AudioContext: class { constructor() { this.sampleRate = 48000; this.destination = node(); }
+      createAnalyser() { return { ...node(), fftSize: 0, getFloatTimeDomainData() {} }; }
+      createMediaStreamSource() { return sourceNode = node(); } createGain() { return node(); }
+      createScriptProcessor() { processor = node(); return processor; } close() { return Promise.resolve(); } },
+    chrome: { runtime: { onMessage: { addListener: cb => { onMessage = cb; } }, sendMessage: async message => { sentUp.push(message); } } } });
+  vm.runInContext(await readFile(new URL('./pitch.js', import.meta.url), 'utf8') + sampleSource +
+    await readFile(new URL('./offscreen.js', import.meta.url), 'utf8'), offCtx);
+  await new Promise(resolve => onMessage({ target: 'offscreen', type: 'capture', streamId: 's', volume: 0 }, {}, resolve));
+  // No processor exists until the app asks: then nothing is recorded at all.
+  const play = seconds => { for (let fed = 0; fed < seconds * 48000; fed += 4096)
+    processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => chunk(true) } }); };
+  const samples = () => sentUp.filter(message => message.type === 'voice-sample-ready');
+  const want = (want, videoId) => onMessage({ target: 'offscreen', type: 'voice-sample', want, videoId }, {}, () => {});
+  play(10);
+  assert.equal(samples().length, 0, 'nothing is collected while the app does not ask');
+  assert.equal(processor, undefined, 'no recorder runs while the app does not ask');
+  want(true, 'videoAAA'); play(4);
+  want(true, 'videoBBB'); play(4);
+  assert.equal(samples().length, 0, 'a video change drops the partial sample');
+  play(4.5);
+  assert.equal(samples().length, 1);
+  assert.equal(samples()[0].videoId, 'videoBBB'); assert.equal(samples()[0].sampleRate, 16000);
+  assert.ok(Math.abs(decodedSeconds(samples()[0].pcm) - 8) <= 0.05);
+  const used = processor;
+  assert.ok(used.onaudioprocess === null && used.cut.length > 0 && used.to.cut.length > 0 && sourceNode.cut.includes(used),
+    'after sending, the recorder is unhooked from the tab audio and its silent output');
+  play(10);
+  assert.equal(samples().length, 1, 'one sample per request');
+  want(false); play(10); want(true, 'videoBBB'); play(8.5);
+  assert.equal(samples().length, 2, 'a new request after a pause collects again');
+  console.log('PASS extension: offscreen collects only when asked, drops the sample on a video change, sends once per request');
+
+  // background.js: the /state reply asks offscreen; the sample is posted to /voice-sample with the pairing code.
+  let listener, connection;
+  const calls = [], toOffscreen = [];
+  let answer = { voiceSample: true }, uploadStatus = 200;
+  const mock = {
+    tabs: { query: async () => [{ id: 9, url: 'https://www.youtube.com/watch?v=video123' }], sendMessage: async () => {},
+      get: async () => ({ mutedInfo: { muted: false } }), update: async () => ({ mutedInfo: { muted: true } }),
+      onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
+    tabCapture: { getMediaStreamId: async () => 'stream-9' },
+    offscreen: { createDocument: async () => {}, closeDocument: async () => {} },
+    runtime: { id: 'test', getURL: path => 'chrome-extension://test/' + path, getContexts: async () => [],
+      onMessage: { addListener: cb => { listener = cb; } },
+      sendMessage: async message => { toOffscreen.push(message); return { ok: true }; } },
+    storage: { session: { get: async () => ({ connection }), set: async value => { connection = value.connection; }, remove: async () => { connection = undefined; } },
+      local: { get: async () => ({}), set: async () => {} } }
+  };
+  const ctx = vm.createContext({ chrome: mock, URL, AbortSignal, crypto: webcrypto, Date,
+    importScripts: () => vm.runInContext(sitesSource, ctx),
+    fetch: async (url, options) => { calls.push({ url, token: options.headers['X-LiveCaption-Token'], body: JSON.parse(options.body) });
+      if (url.endsWith('/voice-sample')) return { ok: uploadStatus === 200, status: uploadStatus };
+      return { ok: true, status: 200, json: async () => answer }; } });
+  vm.runInContext(await readFile(new URL('./background.js', import.meta.url), 'utf8'), ctx);
+  const ask = (value, sender) => new Promise(resolve => listener(value, sender, resolve));
+  await ask({ type: 'configure', token: 'C'.repeat(48) }, { url: 'chrome-extension://test/popup.html' });
+  const tab = { tab: { id: 9 }, frameId: 0, url: 'https://www.youtube.com/watch?v=video123' };
+  const asks = () => toOffscreen.filter(message => message.type === 'voice-sample').map(message => `${message.want}:${message.videoId ?? ''}`);
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video123', position: 1, rate: 1, paused: false } }, tab);
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video123', position: 2, rate: 1, paused: false } }, tab);
+  assert.deepEqual(asks(), ['true:video123'], 'the app asking for a sample is passed to offscreen once');
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video456', position: 1, rate: 1, paused: false } }, tab);
+  answer = {};
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video456', position: 2, rate: 1, paused: false } }, tab);
+  assert.deepEqual(asks(), ['true:video123', 'true:video456', 'false:'], 'a new video or the app stopping asking is passed on');
+  const pcm = Buffer.alloc(8 * 16000 * 2).toString('base64');
+  listener({ type: 'voice-sample-ready', videoId: 'video456', sampleRate: 16000, pcm }, { url: 'chrome-extension://test/offscreen.html' }, () => {});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const upload = calls.at(-1);
+  assert.equal(upload.url, 'http://127.0.0.1:18765/voice-sample');
+  assert.equal(upload.token, 'C'.repeat(48));
+  assert.deepEqual({ ...upload.body, pcm: upload.body.pcm.length }, { sessionId: connection.session, videoId: 'video456', sampleRate: 16000, pcm: pcm.length });
+  const before = calls.length;
+  listener({ type: 'voice-sample-ready', videoId: 'video456', sampleRate: 16000, pcm }, { url: 'chrome-extension://evil/page.html' }, () => {});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls.length, before, 'only offscreen.js can send a voice sample');
+  // A lost upload must not leave the app waiting forever: the next request collects again.
+  answer = { voiceSample: true };
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video456', position: 3, rate: 1, paused: false } }, tab);
+  uploadStatus = 500;
+  listener({ type: 'voice-sample-ready', videoId: 'video456', sampleRate: 16000, pcm }, { url: 'chrome-extension://test/offscreen.html' }, () => {});
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await ask({ type: 'state', session: connection.session, state: { videoId: 'video456', position: 4, rate: 1, paused: false } }, tab);
+  assert.deepEqual(asks(), ['true:video123', 'true:video456', 'false:', 'true:video456', 'false:', 'true:video456'], 'a failed upload re-arms the sample');
+  console.log('PASS extension: the app request reaches offscreen; the sample goes only to the paired app, with the pairing code');
+}

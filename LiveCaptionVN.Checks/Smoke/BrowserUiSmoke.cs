@@ -203,6 +203,7 @@ internal static class BrowserUiSmoke
                     await Until(() => translated.Any(x => x.Text == "日本語の字幕です。"), () => LanguageSample("ja"));
                     if (!translated.Any(x => x.Text == "日本語の字幕です。" && x.Language == "ja"))
                         throw new Exception("Cues of the Japanese track must be translated as Japanese.");
+                    await SpeakerVoiceAsync(window, http, session, Until);
                     Console.WriteLine("PASS YouTube WPF loopback: switching subtitles to another language drops the old track, translates on-screen captions in the new language, then loads the new track.");
                     Console.WriteLine("PASS YouTube WPF loopback: CC continuation replaces an unheard prefix and only reads new words after playback.");
                     Console.WriteLine("PASS YouTube WPF loopback: synthesis prefetches during playback; seek cancels current and prefetched audio; restart reads two identical cues once each.");
@@ -217,6 +218,130 @@ internal static class BrowserUiSmoke
         thread.Start();
         if (!thread.Join(TimeSpan.FromSeconds(real ? 270 : 65))) throw new TimeoutException("YouTube WPF smoke timed out.");
         if (failure is not null) throw new Exception("YouTube WPF smoke failed", failure);
+    }
+    // "Giọng người nói" through the real bridge, with a fake enrolment.
+    static async Task SpeakerVoiceAsync(VideoWindow window, HttpClient http, Guid session, Func<Func<bool>, Func<Task>?, Task> until)
+    {
+        var calls = new List<string>();
+        TaskCompletionSource<string>? gate = null;
+        string? failWith = null;
+        bool alive = true;
+        int warms = 0;
+        window.WarmSpeaker = () => warms++;
+        window.SpeakerModelsPresent = () => true;
+        window.SpeakerVoiceAlive = _ => alive;
+        window.EnrollSpeaker = async (videoId, pcm, rate, token) =>
+        {
+            calls.Add(videoId);
+            if (rate != 16000 || pcm.Length != 8 * 16000 * 2) throw new Exception("The window must pass the bridge's audio on.");
+            if (gate is { } wait) return await wait.Task;
+            return failWith is null ? "speaker:abc123abc123" : throw new UserMessageException(failWith);
+        };
+        long generation = 100;
+        async Task<string> Post(string video)
+        {
+            var snapshot = new BrowserSnapshot(video, 1, false, 1, false, CaptionStatus: "waiting", SessionId: session, Generation: generation);
+            using var body = new StringContent(JsonSerializer.Serialize(snapshot), Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync("http://127.0.0.1:18765/state", body);
+            return await response.Content.ReadAsStringAsync();
+        }
+        // The reply to a sample is decided before the window reads it, as with the real extension's next
+        // sample: send twice and return the answer that reflects this one.
+        async Task<string> State(string video) { await Post(video); await Task.Delay(250); return await Post(video); }
+        async Task Sample(string video)
+        {
+            var json = JsonSerializer.Serialize(new { sessionId = session, videoId = video, sampleRate = 16000, pcm = Convert.ToBase64String(new byte[8 * 16000 * 2]) });
+            using var body = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync("http://127.0.0.1:18765/voice-sample", body);
+            if (!response.IsSuccessStatusCode) throw new Exception($"/voice-sample answered {response.StatusCode}.");
+        }
+        var cue = new SubtitleCue("speaker-cue", 0, 1, "Hello.");
+        bool Cloned() => window.VoiceFor(cue).StartsWith("speaker:", StringComparison.Ordinal);
+        void Expect(bool ok, string message) { if (!ok) throw new Exception(message + $" (state {window.SpeakerVoiceState}, voice {window.VoiceFor(cue)})"); }
+
+        window.SelectVoice(VideoWindow.SpeakerVoice);
+        Expect(await State("spkvid01") == "{\"voiceSample\":true}" && window.SpeakerVoiceState == "collecting" && !Cloned(),
+            "Before a sample, Giọng người nói reads with the gender voice and asks the extension for a sample");
+        Expect(warms > 0, "Asking for a sample also starts loading the cloning models");
+        await Sample("otherv01");
+        await Task.Delay(300);
+        Expect(calls.Count == 0 && window.SpeakerVoiceState == "collecting", "A sample for another video is ignored");
+        await Sample("spkvid01");
+        await until(() => window.SpeakerVoiceState == "ready", null);
+        Expect(window.VoiceFor(cue) == "speaker:abc123abc123" && await State("spkvid01") == "{}" && window.StatusText.Contains("đã sẵn sàng"),
+            "A sample for the current video becomes its voice and the window stops asking");
+        window.SelectVoice(VieNeuReadbackAudio.DefaultVoice);
+        Expect(window.VoiceFor(cue) == VieNeuReadbackAudio.DefaultVoice && window.SpeakerVoiceState == "off", "Another voice choice reads with that voice");
+        window.SelectVoice(VideoWindow.SpeakerVoice);
+        Expect(window.VoiceFor(cue) == "speaker:abc123abc123" && calls.Count == 1, "Choosing Giọng người nói again reuses the voice without a new sample");
+
+        generation++;
+        await State("spkvid02");
+        gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Sample("spkvid02");
+        await until(() => window.SpeakerVoiceState == "enrolling", null);
+        generation++;
+        await State("spkvid03");
+        gate.SetResult("speaker:def456def456"); gate = null;
+        await Task.Delay(300);
+        Expect(window.SpeakerVoiceState == "collecting" && !Cloned(), "An enrolment that ends after the video changed does not apply to the new video");
+        generation++;
+        await State("spkvid02");
+        Expect(window.VoiceFor(cue) == "speaker:def456def456", "That enrolment is kept for its own video");
+
+        generation++;
+        await State("spkvid04");
+        failWith = "mẫu toàn nhạc";
+        await Sample("spkvid04");
+        await until(() => window.SpeakerVoiceState == "failed", null);
+        Expect(!Cloned() && window.StatusText.Contains("mẫu toàn nhạc") && await State("spkvid04") == "{}",
+            "A failed enrolment keeps the gender voice, says why, and does not ask again for that video");
+
+        generation++;
+        await State("spkvid01");
+        alive = false;
+        Expect(await State("spkvid01") == "{\"voiceSample\":true}" && window.SpeakerVoiceState == "collecting" && !Cloned(),
+            "A voice the worker no longer knows is dropped and a new sample is asked for");
+
+        window.SpeakerModelsPresent = () => false;
+        generation++;
+        Expect(await State("spkvid05") == "{}" && window.SpeakerVoiceState == "collecting", "Without the cloning models the extension is not asked");
+        window.SelectVoice(VieNeuReadbackAudio.DefaultVoice);
+        Expect(!window.SetupCardVisible, "No install card while another voice is chosen");
+        window.SelectVoice(VideoWindow.SpeakerVoice);
+        Expect(window.StatusText.Contains("71 MB") && window.SetupCardVisible && window.ShownSetupCard is not null,
+            "Choosing Giọng người nói without the cloning models says what to download and shows the install card");
+        window.SpeakerModelsPresent = () => true;
+        window.SelectVoice(VieNeuReadbackAudio.DefaultVoice); window.SelectVoice(VideoWindow.SpeakerVoice);
+        Expect(!window.SetupCardVisible, "With the models in place the install card goes away");
+
+        // A sample the app cannot use (no local reader) must not leave the extension waiting forever.
+        var enrollSaved = window.EnrollSpeaker; window.EnrollSpeaker = null;
+        generation++;
+        await State("spkvid06");
+        await Sample("spkvid06");
+        await until(() => window.SpeakerVoiceState == "failed", null);
+        Expect(await State("spkvid06") == "{}" && window.StatusText.Contains("Giọng người nói"),
+            "A sample that cannot be used is reported, and the extension is no longer asked");
+        window.EnrollSpeaker = enrollSaved;
+
+        // While waiting for the sample the gender voice reads; a seek must still restart its judgement.
+        async Task Raw(BrowserSnapshot snapshot)
+        {
+            using var body = new StringContent(JsonSerializer.Serialize(snapshot), Encoding.UTF8, "application/json");
+            using var response = await http.PostAsync("http://127.0.0.1:18765/state", body);
+        }
+        BrowserPitch[] Voiced(double from, double to, double hz) =>
+            Enumerable.Range(0, (int)((to - from) * 4)).Select(i => new BrowserPitch(from + i * .25, hz)).ToArray();
+        generation++;
+        var at = new BrowserSnapshot("spkvid07", 8, false, 1, false, CaptionStatus: "waiting", SessionId: session, Generation: generation);
+        await Raw(at with { Pitch = Voiced(0, 8, 120) });
+        await Raw(at with { Position = 60, Seeking = true });
+        await Raw(at with { Position = 63, Pitch = Voiced(60, 63, 215) });
+        await until(() => window.VoiceFor(cue) == VieNeuReadbackAudio.FemaleVoice, null);
+        Expect(window.SpeakerVoiceState == "collecting", "After a seek, a woman's voice switches the waiting voice to female");
+        window.SelectVoice(VideoWindow.AutoVoice);
+        Console.WriteLine("PASS YouTube WPF loopback: Giọng người nói asks for one sample, ignores other videos, keeps late voices to their own video, survives failure and a lost voice.");
     }
     private sealed class FakeYouTubeAudio : IReadbackAudio
     {

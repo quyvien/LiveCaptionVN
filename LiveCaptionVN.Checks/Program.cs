@@ -12,6 +12,12 @@ Glossary.FilePath = Path.Combine(checkData, "glossary.txt");
 TranslationCache.FilePath = Path.Combine(checkData, "translation-cache.jsonl");
 Notebook.FilePath = Path.Combine(checkData, "notebook.tsv");
 
+if (args.Length >= 2 && args[0] == "--speaker-voice-smoke")
+{
+    await SpeakerVoiceSmoke.RunAsync(args[1]);
+    return;
+}
+
 if (args.Contains("--youtube-translate-smoke"))
 {
     await YouTubeTranslateSmoke.RunAsync();

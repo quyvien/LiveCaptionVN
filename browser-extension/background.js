@@ -17,6 +17,8 @@ const supportedSite = url => !!LiveCaptionSites.site(url || '');
 const videoPage = url => !!LiveCaptionSites.find(url || '');
 // Speaker pitch from offscreen.js, waiting for the next state sample to place it on the video clock.
 let pitchFrames = [];
+// What offscreen.js was last told about a voice sample ("Giọng người nói"), to pass on changes only.
+let sampleAsk = 'false:';
 const offscreenUrl = chrome.runtime.getURL('offscreen.html');
 // How loud the original soundtrack stays under the Vietnamese voice: off, low or medium.
 const VOLUMES = [0, 0.1, 0.25];
@@ -29,12 +31,12 @@ async function startCapture(tabId) {
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
   const open = await chrome.runtime.getContexts?.({ contextTypes: ['OFFSCREEN_DOCUMENT'] }).catch(() => []);
   if (!open?.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'],
-    justification: 'Measure the speaker pitch of the paired tab to choose a male or female Vietnamese voice.' });
+    justification: 'Measure the speaker pitch of the paired tab to choose a male or female Vietnamese voice, and, when the user picks the speaker voice, keep a short sample of it for the local app.' });
   const started = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'capture', streamId, volume: await originalVolume() });
   if (!started?.ok) throw new Error('capture failed');
 }
 async function stopCapture() {
-  pitchFrames = [];
+  pitchFrames = []; sampleAsk = 'false:';
   await chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop' }).catch(() => {});
   await chrome.offscreen?.closeDocument().catch(() => {});
 }
@@ -76,6 +78,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.url === offscreenUrl) {
     if (message.type === 'pitch' && Number.isFinite(message.at) && message.hz >= 50 && message.hz <= 500)
       pitchFrames = [...pitchFrames.slice(-399), { at: message.at, hz: message.hz }];
+    if (message.type === 'voice-sample-ready') void serialize(() => sendVoiceSample(message));
     return;
   }
   void serialize(async () => {
@@ -122,10 +125,35 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type !== 'state' || message.session !== connection.session) return { ok: false };
     const result = await post(connection, withPitch(message.state || {})).catch(() => null);
     if (!result || result.status === 403 || result.status === 410) await disconnect(connection);
+    else if (result.ok && connection.captured) await passSampleAsk(result, message.state?.videoId);
     return { ok: !!result?.ok };
   }).then(reply, error => reply({ ok: false, error: error.message }));
   return true;
 });
+// The app's reply to a state sample says whether it wants a voice sample of this video.
+async function passSampleAsk(result, videoId) {
+  const answer = await Promise.resolve().then(() => result.json()).catch(() => null);
+  const want = answer?.voiceSample === true && typeof videoId === 'string';
+  const ask = want ? `true:${videoId}` : 'false:';
+  if (ask === sampleAsk) return;
+  sampleAsk = ask;
+  await chrome.runtime.sendMessage({ target: 'offscreen', type: 'voice-sample', want, videoId: want ? videoId : undefined }).catch(() => {});
+}
+// About 8 s of the speaker, once: only to the paired app on this computer, with the pairing code.
+async function sendVoiceSample(message) {
+  const { connection } = await chrome.storage.session.get('connection');
+  if (!connection?.captured || typeof message.pcm !== 'string' || typeof message.videoId !== 'string' || message.sampleRate !== 16000) return;
+  const result = await fetch('http://127.0.0.1:18765/voice-sample', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LiveCaption-Token': connection.token },
+    body: JSON.stringify({ sessionId: connection.session, videoId: message.videoId, sampleRate: 16000, pcm: message.pcm }),
+    signal: AbortSignal.timeout(5000), cache: 'no-store'
+  }).catch(() => null);
+  // Lost on the way: stop, and the app's next request (it still wants one) collects a new sample.
+  if (!result?.ok && sampleAsk !== 'false:') {
+    sampleAsk = 'false:';
+    await chrome.runtime.sendMessage({ target: 'offscreen', type: 'voice-sample', want: false }).catch(() => {});
+  }
+}
 function stopTab(tabId) {
   void serialize(async () => {
     const { connection } = await chrome.storage.session.get('connection');

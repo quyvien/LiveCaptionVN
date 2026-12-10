@@ -16,8 +16,10 @@ public sealed record BrowserSnapshot(string VideoId, double Position, bool Pause
     bool Stopped = false, long Generation = 0, BrowserLiveCue[]? LiveCaptions = null, BrowserPitch[]? Pitch = null,
     string? CaptionLanguage = null); // BCP-47 tag of the captions when the player or caption file names it (e.g. "ja").
 // The original speaker's pitch at a video position, measured by the extension from the tab's audio
-// (voiced quarter-second frames only). The audio itself never leaves the browser.
+// (voiced quarter-second frames only). Audio reaches the app only as the "Giọng người nói" sample (/voice-sample).
 public sealed record BrowserPitch(double Position, double Hz);
+// Pcm: base64 int16 mono audio of the speaker, at SampleRate (16 kHz).
+public sealed record BrowserVoiceSample(Guid SessionId, string VideoId, int SampleRate, string Pcm);
 
 // Explicit pairing token, loopback only, bounded input; no page can issue playback/file commands.
 public sealed class BrowserBridge : IAsyncDisposable
@@ -28,6 +30,15 @@ public sealed class BrowserBridge : IAsyncDisposable
     private string? endedSession;
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     public event Action<BrowserSnapshot>? Snapshot;
+    // "Giọng người nói": a few seconds of the speaker, sent once by the extension when the app asks.
+    public event Action<BrowserVoiceSample, byte[]>? VoiceSample;
+    // Read by the extension in every /state reply: true asks it to collect a voice sample.
+    public volatile bool WantVoiceSample;
+    private Guid currentSession;
+    // The open browser session (Guid.Empty when none): samples from any other are refused.
+    public Guid CurrentSession { get { lock (listener) return currentSession; } set { lock (listener) currentSession = value; } }
+    internal const int MaxVoiceSampleBytes = 1_000_000;
+    internal const int VoiceSampleRate = 16000;
     internal void EndSession(Guid id) => Volatile.Write(ref endedSession, id.ToString("N"));
     public void Start()
     {
@@ -80,7 +91,21 @@ public sealed class BrowserBridge : IAsyncDisposable
             }
             else status = 400;
         }
-        byte[] response = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Result\r\nContent-Length: 2\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{{}}");
+        else if (lines[0] == "POST /voice-sample HTTP/1.1" && TokenMatches(headers.GetValueOrDefault("X-LiveCaption-Token"))
+            && int.TryParse(headers.GetValueOrDefault("Content-Length"), out int sampleLength) && sampleLength is > 0 and <= 2_000_000)
+        {
+            var body = new byte[sampleLength];
+            // Read even an oversized body, so the extension gets the refusal instead of a reset connection.
+            await stream.ReadExactlyAsync(body, token).ConfigureAwait(false);
+            var sample = sampleLength <= MaxVoiceSampleBytes
+                ? JsonSerializer.Deserialize<BrowserVoiceSample>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) : null;
+            if (sample is null) status = 403;
+            else if (!IsValid(sample, out var pcm)) status = 400;
+            else if (sample.SessionId.ToString("N") == Volatile.Read(ref endedSession) || sample.SessionId != CurrentSession) status = 410;
+            else { VoiceSample?.Invoke(sample, pcm); status = 200; }
+        }
+        string reply = status == 200 && WantVoiceSample && lines[0] == "POST /state HTTP/1.1" ? "{\"voiceSample\":true}" : "{}";
+        byte[] response = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Result\r\nContent-Length: {reply.Length}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{reply}");
         await stream.WriteAsync(response, token).ConfigureAwait(false);
     }
     // Constant-time comparison: response timing reveals nothing about the pairing code.
@@ -110,6 +135,17 @@ public sealed class BrowserBridge : IAsyncDisposable
         && (state.Pitch is null || state.Pitch.Length <= 400 && state.Pitch.All(x =>
             x is not null && double.IsFinite(x.Position) && x.Position is >= 0 and <= 604800
             && double.IsFinite(x.Hz) && x.Hz is >= 50 and <= 500));
+    }
+    // 16 kHz mono int16, 3 to 12 seconds, for an open session and a well-formed video id.
+    public static bool IsValid(BrowserVoiceSample sample, out byte[] pcm)
+    {
+        pcm = [];
+        if (sample.SessionId == Guid.Empty || sample.VideoId is null || !Regex.IsMatch(sample.VideoId, @"^[A-Za-z0-9_-]{6,64}$")
+            || sample.SampleRate != VoiceSampleRate || sample.Pcm is null) return false;
+        try { pcm = Convert.FromBase64String(sample.Pcm); }
+        catch (FormatException) { return false; }
+        double seconds = pcm.Length / 2.0 / VoiceSampleRate;
+        return pcm.Length % 2 == 0 && seconds is >= 3 and <= 12;
     }
     public async ValueTask DisposeAsync()
     {

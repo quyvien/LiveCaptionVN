@@ -1,4 +1,4 @@
-"""Offline JSON-lines worker for either OPUS-MT or the preset VieNeu Turbo voice."""
+"""Offline JSON-lines worker for either OPUS-MT or VieNeu Turbo (preset voices, or one cloned from the speaker)."""
 import base64
 import contextlib
 import io
@@ -69,6 +69,27 @@ def load_voice():
     tts = Vieneu(mode="v3turbo", device="cpu", backend="onnx",
                  backbone_repo=str(path), onnx_dir=str(path / "onnx_update"), threads=4)
     voices = {name: tts.get_preset_voice(name) for name in ("Xuân Vĩnh", "Quỳnh Anh")}
+    from speaker_voice import SpeakerVoices
+    # Raw samples: measured closer to the speaker than denoised ones, and ~1 s instead of tens.
+    encode = lambda path: tts.encode_reference(path, denoise=False)  # noqa: E731
+
+    def prepare():
+        # The cloning graphs load on first use: enrol 3 s of faint noise (no one's voice) to load them.
+        import tempfile
+        import numpy
+        handle, path = tempfile.mkstemp(suffix=".wav", prefix="lcvn-speaker-warm-")
+        os.close(handle)
+        try:
+            noise = (numpy.random.default_rng(0).standard_normal(3 * 16000) * 300).astype("<i2")
+            soundfile.write(path, noise, 16000, subtype="PCM_16")
+            encode(path)
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    speakers = SpeakerVoices(encode, prepare=prepare)
 
     def synthesize(request):
         text = " ".join(request["text"].split())
@@ -78,15 +99,30 @@ def load_voice():
         text = text.rstrip(" ,;:")
         if text[-1].isalnum():
             text += "."
-        voice = voices.get(request.get("voice") or "Xuân Vĩnh")
+        name = request.get("voice") or "Xuân Vĩnh"
+        voice = voices.get(name) or speakers.get(name)
         if voice is None:
-            raise ValueError("Unknown preset voice.")
+            raise ValueError("Unknown voice.")
         audio = tts.infer(text, voice=voice, temperature=0.65)
         buffer = io.BytesIO()
         soundfile.write(buffer, audio, tts.sample_rate, format="WAV", subtype="PCM_16")
         return {"wav": base64.b64encode(buffer.getvalue()).decode("ascii")}
 
-    return synthesize
+    def handle(request):
+        if request["op"] == "warm_speaker":
+            # On Windows the first import of scipy (librosa trims the sample with it) waits for the stdin read
+            # this loop blocks in, which stalls a loader thread until the next request: import it here first.
+            try:
+                import librosa.effects  # noqa: F401
+            except Exception:
+                pass
+            speakers.warm()
+            return {"ok": True}
+        if request["op"] == "enroll":
+            return {"voice": speakers.enroll(request.get("pcm") or "", int(request.get("sr") or 0))}
+        return synthesize(request)
+
+    return handle
 
 
 with contextlib.redirect_stdout(sys.stderr):
@@ -100,7 +136,8 @@ with contextlib.redirect_stdout(sys.stderr):
     for line in sys.stdin:
         try:
             request = json.loads(line)
-            if request["op"] not in (operation, operation + "_batch"):
+            allowed = (operation, operation + "_batch") + (("enroll", "warm_speaker") if operation == "synthesize" else ())
+            if request["op"] not in allowed:
                 raise ValueError("Wrong worker operation.")
             reply(run(request))
         except Exception:

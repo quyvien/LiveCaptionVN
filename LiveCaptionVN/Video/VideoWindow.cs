@@ -48,6 +48,17 @@ public sealed class VideoWindow : Window
     internal const string AutoVoice = "Tự động";
     // Dialogue: a turn marker ("- ", ">>") hands the line to the other voice.
     internal const string DialogueVoice = "Hai giọng (hội thoại)";
+    // Cloned from a few seconds of the video's own speaker, sent by the extension when asked.
+    internal const string SpeakerVoice = "Giọng người nói";
+    // Per video, UI thread only: the cloned voice, the reason enrolment failed, enrolments running.
+    private readonly Dictionary<string, string> speakerByVideo = new(), speakerFailed = new();
+    private readonly HashSet<string> speakerEnrolling = new();
+    private bool speakerModels;
+    // Seams for checks; the defaults use the real YouTube backend.
+    internal Func<string, byte[], int, CancellationToken, Task<string>>? EnrollSpeaker;
+    internal Action? WarmSpeaker;
+    internal Func<string, bool>? SpeakerVoiceAlive;
+    internal Func<bool>? SpeakerModelsPresent;
     private volatile string selectedVoice = AutoVoice;
     private IReadOnlyDictionary<string, int> speakers = new Dictionary<string, int>();
     // On-screen captions (no full track): turns are followed as the lines arrive. Read off the UI thread.
@@ -64,9 +75,9 @@ public sealed class VideoWindow : Window
     private readonly VoiceGenderTracker speakerGender = new();
     private readonly ComboBox youtubeVoice = new()
     {
-        ItemsSource = new[] { AutoVoice, DialogueVoice, VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
+        ItemsSource = new[] { AutoVoice, DialogueVoice, SpeakerVoice, VieNeuReadbackAudio.DefaultVoice, VieNeuReadbackAudio.FemaleVoice },
         SelectedIndex = 0, Visibility = Visibility.Collapsed, MinWidth = 100,
-        Margin = new Thickness(4), ToolTip = "Giọng đọc. Tự động: giọng nữ khi người nói là nữ, giọng nam khi là nam. Hai giọng: mỗi lượt hội thoại (dấu - hoặc >> trong phụ đề) đổi sang giọng còn lại."
+        Margin = new Thickness(4), ToolTip = "Giọng đọc. Tự động: giọng nữ khi người nói là nữ, giọng nam khi là nam. Hai giọng: mỗi lượt hội thoại (dấu - hoặc >> trong phụ đề) đổi sang giọng còn lại. Giọng người nói: đọc bằng giọng giống người trong video, lấy từ vài giây đầu họ nói."
     };
     private long playRequest;
     private Task? shutdownTask;
@@ -126,6 +137,8 @@ public sealed class VideoWindow : Window
     private readonly Border pairingPanel = new();
     private readonly Border setupHost = new() { BorderBrush = Theme.Brush("Rule"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(28, 22, 28, 24), Background = Theme.Brush("Paper") };
     private bool youtubePackMissing, livePackMissing;
+    private SetupCard? speakerCard;
+    private Func<SetupCard>? makeSpeakerCard;
     private SetupCard? youtubeCard, liveCard;
     private Button? prepareButton, playButton;
     private Func<SetupService> setupService = null!;
@@ -180,7 +193,14 @@ public sealed class VideoWindow : Window
         DockPanel.SetDock(barTools, Dock.Right);
         youtubeVoice.Width = 150; youtubeVoice.Margin = new Thickness(0, 0, 10, 0);
         System.Windows.Automation.AutomationProperties.SetName(youtubeVoice, "Giọng đọc");
-        youtubeVoice.SelectionChanged += (_, _) => { selectedVoice = (string?)youtubeVoice.SelectedItem ?? AutoVoice; UpdateEffectiveVoice(); };
+        youtubeVoice.SelectionChanged += (_, _) =>
+        {
+            selectedVoice = (string?)youtubeVoice.SelectedItem ?? AutoVoice;
+            if (selectedVoice == SpeakerVoice) RefreshSpeakerModels();
+            UpdateEffectiveVoice();
+            if (selectedVoice == SpeakerVoice) status.Text = SpeakerStatus();
+            ApplyMode(); // Shows or hides the speaker-voice install card.
+        };
         speeds.Margin = new Thickness(0, 0, 14, 0);
         speeds.SelectionChanged += (_, _) => { if (browserMode) { status.Text = "Đổi tốc độ ngay trên trình phát của trang; tiện ích sẽ đồng bộ."; return; } rate = (double)speeds.SelectedItem; media.SpeedRatio = rate; Tick(true); SyncVoice(); };
         read.Margin = new Thickness(0); read.VerticalAlignment = VerticalAlignment.Center;
@@ -270,6 +290,8 @@ public sealed class VideoWindow : Window
         }
         if (youtubePackMissing) youtubeCard = MakeCard(SetupPack.YouTube, () => youtubePackMissing = false);
         if (livePackMissing) liveCard = MakeCard(SetupPack.Live, () => livePackMissing = false);
+        // With the pack in place, "Giọng người nói" may still need its ~71 MB: the same card fetches only that.
+        makeSpeakerCard = () => speakerCard ??= MakeCard(SetupPack.YouTube, () => { RefreshSpeakerModels(); UpdateEffectiveVoice(); status.Text = SpeakerStatus(); });
 
         // Video & SRT: the player, its seek bar and the transport actions.
         playerPanel.BorderBrush = Theme.Brush("Rule"); playerPanel.BorderThickness = new Thickness(0, 0, 0, 1);
@@ -417,8 +439,66 @@ public sealed class VideoWindow : Window
 
     private void UpdateEffectiveVoice()
     {
-        effectiveVoice = selectedVoice is AutoVoice or DialogueVoice ? speakerGender.Voice : selectedVoice;
+        string? cloned = selectedVoice == SpeakerVoice ? SpeakerName() : null;
+        effectiveVoice = cloned ?? (selectedVoice is AutoVoice or DialogueVoice or SpeakerVoice ? speakerGender.Voice : selectedVoice);
+        // The extension collects a sample only while this is true (read in every /state reply).
+        bool want = speakerModels && SpeakerVoiceState == "collecting" && browserSession != Guid.Empty && browserId.Length > 0;
+        if (bridge is not null) bridge.WantVoiceSample = want;
+        // Load the cloning models while the extension collects ~8 s of speech (the backend does it once).
+        if (want) (WarmSpeaker ?? (() => youtubeLocal?.WarmSpeakerVoice()))();
         SyncVoice();
+    }
+    internal void SelectVoice(string voice) => youtubeVoice.SelectedItem = voice;
+    private void RefreshSpeakerModels() => speakerModels = (SpeakerModelsPresent ?? (() => LocalModels.Discover().HasSpeakerVoice))();
+    // The cloned voice of the video on screen, if the worker still has it.
+    private string? SpeakerName()
+    {
+        if (!speakerByVideo.TryGetValue(browserId, out var name)) return null;
+        if ((SpeakerVoiceAlive ?? (voice => youtubeLocal?.KnowsVoice(voice) == true))(name)) return name;
+        speakerByVideo.Remove(browserId);
+        return null;
+    }
+    internal string SpeakerVoiceState => selectedVoice != SpeakerVoice ? "off"
+        : speakerEnrolling.Contains(browserId) ? "enrolling"
+        : SpeakerName() is not null ? "ready"
+        : speakerFailed.ContainsKey(browserId) ? "failed" : "collecting";
+    private string SpeakerStatus() => SpeakerVoiceState switch
+    {
+        "ready" => "Giọng người nói • đã sẵn sàng",
+        "enrolling" => "Giọng người nói • đang tạo giọng từ mẫu…",
+        "failed" => $"Giọng người nói • không lấy được giọng ({speakerFailed[browserId]}), đọc bằng {effectiveVoice}",
+        _ when !speakerModels => "Giọng người nói cần thêm khoảng 71 MB mô hình. Bấm “Tải và cài đặt” ngay bên dưới.",
+        _ => "Giọng người nói • đang lấy mẫu…",
+    };
+    // A sample may arrive after the viewer moved on: it is enrolled for its own video only.
+    internal async Task AcceptVoiceSampleAsync(BrowserVoiceSample sample, byte[] pcm)
+    {
+        string id = sample.VideoId;
+        if (sample.SessionId != browserSession || id != browserId) return;
+        if (SpeakerName() is not null || speakerEnrolling.Contains(id) || speakerFailed.ContainsKey(id)) return;
+        var enroll = EnrollSpeaker ?? (youtubeLocal is { } local ? local.EnrollSpeakerAsync : null);
+        if (enroll is null)
+        {
+            // Say so and stop asking: the extension sends one sample per request and would wait for ever.
+            speakerFailed[id] = "chưa có bộ đọc VieNeu trên máy";
+            UpdateEffectiveVoice();
+            if (selectedVoice == SpeakerVoice) status.Text = SpeakerStatus();
+            return;
+        }
+        Guid session = browserSession;
+        speakerEnrolling.Add(id);
+        UpdateEffectiveVoice();
+        if (selectedVoice == SpeakerVoice) status.Text = SpeakerStatus();
+        try { speakerByVideo[id] = await enroll(id, pcm, sample.SampleRate, CancellationToken.None); }
+        catch (Exception ex)
+        {
+            Diagnostics.Mark("speaker_voice_failed", detail: new { ex.Message });
+            if (browserSession == session) speakerFailed[id] = ex is UserMessageException ? ex.Message.TrimEnd('.') : "lỗi mô hình trên máy";
+        }
+        finally { speakerEnrolling.Remove(id); }
+        if (closing) return;
+        UpdateEffectiveVoice();
+        if (id == browserId && selectedVoice == SpeakerVoice) status.Text = SpeakerStatus();
     }
     // The voice for one sentence: in dialogue mode the second speaker takes the other voice.
     internal string VoiceFor(SubtitleCue cue)
@@ -427,7 +507,9 @@ public sealed class VideoWindow : Window
         if (selectedVoice != DialogueVoice || (speakers.TryGetValue(cue.Id, out var turn) ? turn : liveSpeakers.GetValueOrDefault(cue.Id)) == 0) return first;
         return first == VieNeuReadbackAudio.FemaleVoice ? VieNeuReadbackAudio.DefaultVoice : VieNeuReadbackAudio.FemaleVoice;
     }
-    private string VoiceLabel() => selectedVoice == AutoVoice ? $"Tự động • {effectiveVoice}"
+    private string VoiceLabel() => selectedVoice == SpeakerVoice
+        ? (effectiveVoice.StartsWith(VieNeuReadbackAudio.SpeakerPrefix, StringComparison.Ordinal) ? "Giọng người nói" : $"Giọng người nói • {effectiveVoice} (chờ mẫu)")
+        : selectedVoice == AutoVoice ? $"Tự động • {effectiveVoice}"
         : selectedVoice == DialogueVoice ? $"Hai giọng • {effectiveVoice} trước" : selectedVoice;
     private void SyncVoice()
     {
@@ -488,7 +570,8 @@ public sealed class VideoWindow : Window
         pageTitle.Text = browserMode ? "YouTube & web" : "Video & SRT";
         pairingPanel.Visibility = browserMode && !paired && !youtubePackMissing ? Visibility.Visible : Visibility.Collapsed;
         // Each page shows its own pack's card; a running install keeps going while the other page is shown.
-        var card = browserMode ? (youtubePackMissing ? youtubeCard : null) : (livePackMissing ? liveCard : null);
+        var card = browserMode ? (youtubePackMissing ? youtubeCard : selectedVoice == SpeakerVoice && !speakerModels ? makeSpeakerCard?.Invoke() : null)
+            : (livePackMissing ? liveCard : null);
         if (setupHost.Child != card) setupHost.Child = card;
         setupHost.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         if (prepareButton is not null) prepareButton.IsEnabled = !livePackMissing || SavedDubMatches; // A saved dub plays without the live pack.
@@ -884,6 +967,7 @@ public sealed class VideoWindow : Window
             try { candidate.Start(); bridge = candidate; }
             catch (System.Net.Sockets.SocketException) { _ = candidate.DisposeAsync(); status.Text = "Cổng 18765 đang bận. Đóng phiên kết nối cũ rồi thử lại."; ApplyMode(); return; }
             bridge.Snapshot += snapshot => Ui(() => AcceptBrowser(snapshot));
+            bridge.VoiceSample += (sample, pcm) => Ui(() => _ = AcceptVoiceSampleAsync(sample, pcm));
         }
         pair.Text = bridge.Token; pair.Visibility = Visibility.Visible;
         sourceStatus.Text = "Chưa ghép nối với trình duyệt";
@@ -897,6 +981,7 @@ public sealed class VideoWindow : Window
         {
             if (browserSession == snapshot.SessionId) return;
             EndBrowser(); browserSession = snapshot.SessionId; browserId = ""; browserGeneration = 0; manualSrt = false;
+            if (bridge is not null) bridge.CurrentSession = browserSession;
             LoadSource([]);
             status.Text = "";
             if (browserDub is null) PrepareBrowser();
@@ -922,9 +1007,11 @@ public sealed class VideoWindow : Window
         if (changed)
         {
             browserId = snapshot.VideoId; manualSrt = false; LoadSource([]); sourceStatus.Text = "Video " + BrowserSites.Name(browserId);
-            speakerGender.Reset(); UpdateEffectiveVoice();
+            speakerGender.Reset(); RefreshSpeakerModels(); UpdateEffectiveVoice();
         }
         else if (snapshot.Seeking) speakerGender.Seeked();
+        // A cloned voice can vanish (new worker): check on every sample while it is the choice.
+        if (!changed && selectedVoice == SpeakerVoice) UpdateEffectiveVoice();
         if (snapshot.Pitch is { Length: > 0 } pitch && speakerGender.Add(pitch))
         {
             UpdateEffectiveVoice();
@@ -1044,6 +1131,7 @@ public sealed class VideoWindow : Window
     {
         if (browserSession == Guid.Empty) return;
         bridge?.EndSession(browserSession);
+        if (bridge is not null) { bridge.CurrentSession = Guid.Empty; bridge.WantVoiceSample = false; }
         browserSession = Guid.Empty; browser = null; lastLiveCue = 0;
         ResetBrowserCaptions();
         browserDub?.SetPlayback(false, read.IsChecked == true);
@@ -1064,6 +1152,7 @@ public sealed class VideoWindow : Window
         engine?.Tick(previousPosition, false, rate);
         worker?.Abort();
         var oldYoutube = youtubeLocal; youtubeLocal = null; browserBackend = null;
+        speakerByVideo.Clear(); speakerFailed.Clear(); // Cloned voices live in the worker being closed.
         var oldBrowser = browserDub; browserDub = null;
         oldYoutube?.Abort();
         await lifecycle.WaitAsync();

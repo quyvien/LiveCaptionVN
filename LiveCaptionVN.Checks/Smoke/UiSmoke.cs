@@ -366,7 +366,7 @@ internal static class UiSmoke
                             Assert(ytWindow.SetupCardVisible && !ytWindow.PairingVisible && ytWindow.YouTubeSetupCard is not null, "Missing YouTube pack shows the card in place of pairing");
                             ytWindow.YouTubeSetupCard!.Primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             await Until(() => !ytWindow.SetupCardVisible);
-                            Assert(ytWindow.PairingVisible && ytHost.Calls.Count == 7, "Installed hides the YouTube card and shows pairing");
+                            Assert(ytWindow.PairingVisible && ytHost.Calls.Count == 8, "Installed hides the YouTube card and shows pairing"); // 7 steps + speaker-voice models
                         }
                         finally { await ytWindow.ShutdownAsync(); }
 
